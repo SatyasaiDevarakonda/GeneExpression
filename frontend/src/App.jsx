@@ -10,10 +10,11 @@ import Network from './tabs/Network'
 import DrugStudy from './tabs/DrugStudy'
 import Literature from './tabs/Literature'
 import About from './tabs/About'
+import DrugPrediction from './tabs/DrugPrediction'
 
 const TABS = [
   ['overview', 'Overview', Overview], ['genes', 'Gene table', GeneTable], ['expression', 'Expression response', Expression],
-  ['pathways', 'Pathways', Pathways], ['network', 'Network', Network], ['drugs', 'Drug study', DrugStudy],
+  ['pathways', 'Pathways', Pathways], ['network', 'Network', Network], ['drugs', 'Drug study', DrugStudy],['predict', 'Drug prediction', DrugPrediction],
   ['literature', 'Literature', Literature], ['chat', 'Chatbot', null], ['about', 'About & data', About],
 ]
 
