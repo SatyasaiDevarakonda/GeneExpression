@@ -57,3 +57,16 @@
 .dp-chip i { font-style: normal; font-size: .7rem; opacity: .85; }
 
 @media (max-width: 760px) { .dp-cols { grid-template-columns: 1fr; } .dp-drug { grid-template-columns: 1fr; } .dp-badge { display: none; } }
+
+.dp-insight { margin-bottom: 14px; }
+.dp-insight-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.dp-insight-head h3 { margin: 0 auto 0 0; }
+.dp-insight .msg.bot { max-width: 100%; background: var(--surface); }
+
+.dp-chat { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.dp-chat-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.dp-chat-head .btn { margin-left: auto; }
+.dp-chat-log { display: flex; flex-direction: column; gap: 10px; max-height: 460px; overflow-y: auto; margin-bottom: 10px; }
+.dp-chat .suggest { padding: 0 0 10px; }
+.dp-chat .chat-form { display: flex; gap: 8px; padding: 0; border: 0; }
+.dp-chat .chat-form input { flex: 1; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }

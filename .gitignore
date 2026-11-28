@@ -14,3 +14,6 @@ frontend/dist/
 *.pdf
 *.xlsx
 *.xls
+
+# large media stays local
+*.mp4

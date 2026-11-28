@@ -1,0 +1,11 @@
+{
+  "backend": "faiss",
+  "faiss_version": "1.16.0",
+  "index_type": "IndexFlatIP",
+  "metric": "cosine",
+  "dimension": 3072,
+  "count": 226,
+  "embed_model": "gemini-embedding-001",
+  "corpus_sha256": "8b8043ad83c082595a8316c4b62f7ad58e9dd55b0b0a25b036f6875fd3a5feb6",
+  "built_at": "2026-11-28T06:48:58+00:00"
+}

@@ -1,4 +1,5 @@
-"""Hybrid retrieval: BM25 + (optional) dense vectors from Gemini's text-embedding-004, fused with reciprocal rank fusion.
+"""Hybrid retrieval: BM25 + (optional) dense vectors from Gemini embeddings (gemini-embedding-001) searched with a
+FAISS index (vector_index.py), fused with reciprocal rank fusion.
 Gene symbols mentioned in the query pin the matching gene cards to the top, so "ERCC1" or "CAS3" always hits."""
 import math
 import re
@@ -7,8 +8,8 @@ from functools import lru_cache
 
 import numpy as np
 
-from . import store
-from .store import DATA
+from . import gemini_client as mc
+from . import store, vector_index
 
 TOKEN = re.compile(r"[a-z0-9]+")
 STOP = set("the of and in to a is are for on with by as at from that this it be or an which what how do does did "
@@ -52,19 +53,9 @@ def _bm25():
     return BM25([tokens(c["title"] + " " + c["text"]) for c in store.corpus()])
 
 
-@lru_cache(maxsize=1)
-def _vectors():
-    p = DATA / "vectors.npy"
-    if not p.exists():
-        return None
-    v = np.load(p)
-    if len(v) != len(store.corpus()):
-        return None  # stale index: ignore rather than mis-attribute
-    return v / np.linalg.norm(v, axis=1, keepdims=True)
-
-
 def dense_ready() -> bool:
-    return _vectors() is not None
+    """True when semantic search can run: an index matching the corpus, built with the current embedding model."""
+    return vector_index.ready() and vector_index.embed_model_mismatch(mc.EMBED_MODEL) is None
 
 
 def query_symbols(query: str) -> list[str]:
@@ -87,13 +78,12 @@ def search(query: str, k: int = 6, query_vec=None) -> dict:
 
     bm = _bm25().scores(q)
     rankings = [np.argsort(-bm)[:30]]
-    vec = _vectors()
     best_dense = None
-    if vec is not None and query_vec is not None:
-        qv = np.asarray(query_vec, dtype=float)
-        sims = vec @ (qv / np.linalg.norm(qv))
-        best_dense = float(sims.max())
-        rankings.append(np.argsort(-sims)[:30])
+    if query_vec is not None and dense_ready():
+        ids, sims = vector_index.search(query_vec, k=30)  # FAISS, or the NumPy fallback; empty on a size mismatch
+        if len(ids):
+            best_dense = float(sims[0])
+            rankings.append(ids)
 
     fused: dict[int, float] = {}
     for r in rankings:

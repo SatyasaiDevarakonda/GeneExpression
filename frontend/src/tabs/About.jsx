@@ -1,5 +1,13 @@
 import { useApi } from '../api'
 
+function vectorLine(v) {
+  if (!v || !v.backend) return 'not available'
+  if (v.backend === 'faiss') {
+    return `FAISS ${v.faiss_version} · ${v.index_type} (exact ${v.metric}) · ${v.vectors} vectors × ${v.dimension} dims · ${v.embed_model}`
+  }
+  return `NumPy fallback (${v.fallback_reason})`
+}
+
 export default function About() {
   const { data: h } = useApi('/api/health')
   return (
@@ -27,13 +35,16 @@ export default function About() {
       </div>
       <div className="card">
         <h2>System status</h2>
-        {h ? (
+        {h ? (<>
           <ul>
             <li>{h.genes} genes, {h.chunks} searchable passages</li>
             <li>Language model: {h.llm ? h.chat_model : 'not configured (retrieval-only mode)'}</li>
-            <li>Semantic index: {h.dense_index ? 'ready' : 'not built (keyword search only)'}</li>
+            <li>Semantic index: {h.dense_index ? 'ready' : 'not in use (keyword search only)'}</li>
+            <li>Vector search: {vectorLine(h.vector_index)}</li>
           </ul>
-        ) : <p className="muted">Loading…</p>}
+          <p className="muted small">How search works: each question is matched by keywords (BM25) and by meaning (Gemini
+            embeddings searched with FAISS); the two rankings are merged, and genes named in the question are pinned to the top.</p>
+        </>) : <p className="muted">Loading…</p>}
         <p className="muted small">Research use only; not medical advice.</p>
       </div>
     </div>

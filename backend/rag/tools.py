@@ -1,4 +1,8 @@
-"""Structured tools the LLM can call so counts/filters/comparisons come from the data, not from memory."""
+"""Structured tools the LLM can call so counts/filters/comparisons come from the data, not from memory.
+explain_concept is the one exception: it looks up a GENERAL concept on the web (Tier W), never study results."""
+from functools import lru_cache
+
+from . import gemini_client as mc
 from . import store
 
 STATUS_WORD = {"up": "upregulated", "down": "downregulated"}
@@ -91,9 +95,43 @@ def study_overview():
     }
 
 
+WEB_PROMPT = ("Explain the general scientific concept '{term}' for someone reading about gene expression after "
+              "chemotherapy in oral cancer. 4-6 sentences, factual, no medical advice. Include a one-line plain-language "
+              "definition first. Rely on authoritative sources (NCBI/NIH, NCI, MedlinePlus, genome.gov, Wikipedia, "
+              "university or textbook pages), not blogs or commercial sites.")
+
+
+# Raises on failure, so failures are never cached.
+@lru_cache(maxsize=256)
+def _web_lookup(term: str) -> dict:
+    found = mc.web_search(WEB_PROMPT.format(term=term))
+    if not found["text"] or not found["sources"]:
+        raise LookupError("no grounded answer")  # without a source link it cannot be cited
+    return found
+
+
+def explain_concept(term: str):
+    term = " ".join(str(term).split())[:80]
+    if not term:
+        return {"error": "no term given"}
+    if store.find_gene(term):  # panel genes are answered from the gene cards, never from the web
+        return {"error": f"'{term}' is a panel gene: use get_gene and the CONTEXT gene card instead of the web"}
+    if not mc.available():
+        return {"error": "web lookup unavailable (no API key); explain using the project data only"}
+    try:
+        found = _web_lookup(term.lower())
+    except Exception:
+        return {"error": "web lookup failed; explain using the project data only and say the lookup was unavailable"}
+    sources = [{"label": f"Web: {s['title']}", "url": s["url"]} for s in found["sources"]]
+    return {"term": term, "general_explanation": found["text"], "web_sources": sources,
+            "cite_as": " ".join(f"[{s['label']}]" for s in sources) or "[Web]",
+            "note": "If this text is not about the concept asked, say the lookup found nothing useful. "
+                    "Tier W = general web knowledge, not this study's data. Connect it to the project using the data tools/CONTEXT."}
+
+
 FUNCS = {
     "get_gene": get_gene, "list_genes": list_genes, "compare_genes": compare_genes,
-    "pathway_summary": pathway_summary, "study_overview": study_overview,
+    "pathway_summary": pathway_summary, "study_overview": study_overview, "explain_concept": explain_concept,
 }
 
 SCHEMAS = [
@@ -119,8 +157,17 @@ SCHEMAS = [
         "name": "pathway_summary", "description": "Genes in a pathway/process split into up- and downregulated.",
         "parameters": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}}},
     {"type": "function", "function": {
-        "name": "study_overview", "description": "Panel-level counts and the list of sheet-vs-paper discrepancies.",
+        "name": "study_overview",
+        "description": "Panel-level counts and the list of sheet-vs-paper discrepancies. Use for general questions such as "
+                       "'what is this project about' or 'what did the study find'.",
         "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "explain_concept",
+        "description": "Web lookup for a GENERAL scientific concept the user does not know or asks to define (e.g. apoptosis, "
+                       "fold change, RT-PCR, Ct value, IC50, tumour suppressor, docetaxel's mechanism). Never use it for this "
+                       "study's own results; those come from the other tools and CONTEXT.",
+        "parameters": {"type": "object", "properties": {"term": {"type": "string", "description": "The concept, 1-5 words"}},
+                       "required": ["term"]}}},
 ]
 
 

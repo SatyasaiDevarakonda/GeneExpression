@@ -27,7 +27,10 @@ def gene_index() -> dict[str, dict]:
 
 
 def find_gene(symbol: str) -> dict | None:
-    return gene_index().get(symbol.strip().upper().replace("_", "-"))
+    key = str(symbol).strip().upper().replace("_", "-")
+    idx = gene_index()
+    # "IL-6" (prediction tab) -> "IL6"; only as a fallback so hyphenated sheet symbols still match exactly
+    return idx.get(key) or (idx.get(key.replace("-", "")) if "-" in key else None)
 
 
 def pathways() -> dict[str, list[dict]]:

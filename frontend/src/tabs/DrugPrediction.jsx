@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Message, useChat } from '../Chat'
+import { streamChat } from '../api'
 import './DrugPrediction.css'
 
 // Prediction server (separate Render service). Set VITE_PREDICTION_API in Vercel / .env.local
@@ -166,6 +168,119 @@ function Patient({ r }) {
   )
 }
 
+/* ---------- AI insights ---------- */
+// Only what the explanation needs; the patient ID is never sent.
+const slim = r => ({ total_genes: r.total_genes, drugs: r.drugs.map(d => ({ drug: d.drug, positive: d.positive, opposing: d.opposing,
+  genes: d.genes.map(g => ({ gene: g.gene, status: g.status, fold_change: g.fold_change })) })) })
+const cohortOf = res => (res.length > 1 ? res.map(r => ({ drugs: r.drugs.map(d => ({ drug: d.drug, positive: d.positive })) })) : null)
+
+const RESULT_QUESTIONS = {
+  simple: ['Why did the top drug come first?', 'What do the opposing genes mean?', 'What is a fold change?'],
+  technical: ['Which genes separate rank 1 from the rest?', 'Where does this result disagree with Fig. 6?',
+    'Which pathways do the opposing genes belong to?'],
+}
+const OTHER_MODE = { simple: 'technical', technical: 'simple' }
+
+/** A chat about the result on screen: every question is sent with this result and the insight shown above. */
+function ResultChat({ context, mode, insight }) {
+  const seed = insight ? [{ role: 'user', content: 'Explain these prediction results.' }, { role: 'assistant', content: insight }] : []
+  const chat = useChat(context, seed)
+  const [text, setText] = useState('')
+  const log = useRef(null)
+  useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }) }, [chat.messages])
+  const ask = q => chat.send(q, null, mode)
+  const submit = e => { e.preventDefault(); if (!chat.loading && text.trim()) { ask(text); setText('') } }
+  const last = chat.messages.length - 1
+  return (
+    <div className="dp-chat">
+      <div className="dp-chat-head">
+        <b>Ask about this result</b>
+        <span className="muted small">answers in {mode === 'simple' ? 'Simple' : 'Technical'} style</span>
+        {chat.messages.length > 0 && <button type="button" className="btn small" onClick={chat.clear}>Clear</button>}
+      </div>
+      {chat.messages.length > 0 && (
+        <div className="dp-chat-log" ref={log}>
+          {chat.messages.map((m, i) => (
+            <Message key={i} m={m} busy={chat.loading && i === last}
+              onFollowup={i === last ? ask : null}
+              onReask={i === last ? x => chat.send(x.question, null, OTHER_MODE[x.mode]) : null} />
+          ))}
+        </div>
+      )}
+      {chat.messages.length === 0 && (
+        <div className="suggest">{RESULT_QUESTIONS[mode].map(q => <button type="button" key={q} onClick={() => ask(q)}>{q}</button>)}</div>
+      )}
+      <form className="chat-form" onSubmit={submit}>
+        <input value={text} onChange={e => setText(e.target.value)} maxLength={2000}
+          placeholder="Ask about this ranking, a gene or any term…" aria-label="Question about this result" />
+        <button className="btn primary" disabled={chat.loading || !text.trim()}>Send</button>
+      </form>
+    </div>
+  )
+}
+
+const insightCache = new Map()   // finished insights, so revisiting a patient or style costs no model call
+
+function Insight({ r, cohort, warnings }) {
+  const [mode, setMode] = useState('simple')
+  const [msg, setMsg] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const abort = useRef(null)
+  const body = useMemo(() => ({ result: slim(r), cohort, warnings }), [r, cohort, warnings])
+  const key = useMemo(() => JSON.stringify([mode, body]), [mode, body])
+  const resultKey = useMemo(() => JSON.stringify(body), [body])
+  const context = useMemo(() => ({ tab: 'predict', ...body }), [body])
+
+  const run = async () => {
+    abort.current?.abort()
+    const ctl = (abort.current = new AbortController())
+    let next = { role: 'assistant', content: '', sources: [], mode }
+    const patch = fn => { next = fn(next); if (!ctl.signal.aborted) setMsg(next) }
+    setBusy(true)
+    setMsg(next)
+    try {
+      await streamChat({ ...body, mode }, ev => {
+        if (ev.type === 'sources') patch(x => ({ ...x, sources: [...x.sources, ...ev.sources] }))
+        else if (ev.type === 'token') patch(x => ({ ...x, content: x.content + ev.text }))
+        else if (ev.type === 'error') patch(x => ({ ...x, error: ev.message }))
+      }, ctl.signal, '/api/predict/insights')
+      // only keep real AI answers: failures and the no-key fallback should be retried next time
+      if (!next.error && next.content && !next.content.startsWith('AI insights need')) insightCache.set(key, next)
+    } catch (e) {
+      if (e.name !== 'AbortError') patch(x => ({ ...x, error: e.message }))
+    }
+    if (!ctl.signal.aborted) setBusy(false)
+  }
+
+  // Generates on its own. The short delay avoids a model call for every patient tab clicked through.
+  useEffect(() => {
+    const saved = insightCache.get(key)
+    setMsg(saved || { role: 'assistant', content: '', sources: [], mode })
+    setBusy(!saved)
+    const timer = saved ? null : setTimeout(run, 600)
+    return () => { clearTimeout(timer); abort.current?.abort() }
+  }, [key])
+
+  return (
+    <div className="card dp-insight">
+      <div className="dp-insight-head">
+        <h3>AI insight</h3>
+        <span className="seg" role="group" aria-label="Insight style">
+          <button aria-pressed={mode === 'simple'} onClick={() => setMode('simple')}>Simple</button>
+          <button aria-pressed={mode === 'technical'} onClick={() => setMode('technical')}>Technical</button>
+        </span>
+        <button className="btn" onClick={run} disabled={busy}>{busy ? 'Explaining…' : 'Regenerate'}</button>
+      </div>
+      {msg && <Message m={msg} busy={busy} />}
+      <div className="muted small">AI-written from the ranking, gene cards and papers. The patient ID is not sent.
+        Research use only; not medical advice.</div>
+      {/* keyed by result: another patient starts a fresh thread, changing style keeps it */}
+      <ResultChat key={resultKey} context={context} mode={mode}
+        insight={!busy && !msg?.error ? msg?.content : ''} />
+    </div>
+  )
+}
+
 function exportCsv(results) {
   const rows = [['patient', 'rank', 'drug', 'responding', 'responding_genes', 'opposing_genes']]
   results.forEach(r => rank(r.drugs).forEach(d => rows.push([r.id, d.rank, d.drug, d.positive,
@@ -176,10 +291,16 @@ function exportCsv(results) {
   a.download = 'drug_ranking.csv'; a.click()
 }
 
-function Results({ data }) {
+function Results({ data, setPageContext }) {
   const [i, setI] = useState(0)
   useEffect(() => setI(0), [data])
   const res = data.results
+  const cohort = useMemo(() => cohortOf(res), [res])
+  const current = res[Math.min(i, res.length - 1)]
+  useEffect(() => {   // lets the docked chat answer "why is drug X first?" about what is on screen
+    if (!setPageContext) return
+    setPageContext(current ? { tab: 'predict', result: slim(current), cohort, warnings: data.warnings } : null)
+  }, [current, cohort, data.warnings, setPageContext])
   if (!res.length) return data.warnings.length ? <div className="dp-alert warn">{data.warnings.join(' · ')}</div> : null
   return (
     <div>
@@ -193,13 +314,14 @@ function Results({ data }) {
           {res.map((r, k) => <button key={r.id + k} className={k === i ? 'on' : ''} onClick={() => setI(k)}>{r.id}</button>)}
         </div>
       )}
-      <Patient r={res[i]} />
+      <Insight r={current} cohort={cohort} warnings={data.warnings} />
+      <Patient r={current} />
     </div>
   )
 }
 
 /* ---------- Tab ---------- */
-export default function DrugPrediction() {
+export default function DrugPrediction({ setPageContext }) {
   const [mode, setMode] = useState('manual')
   const [busy, setBusy] = useState(false)
   const [slow, setSlow] = useState(false)
@@ -207,6 +329,7 @@ export default function DrugPrediction() {
   const [data, setData] = useState(null)
 
   useEffect(() => { fetch(`${API}/health`).catch(() => {}) }, [])   // wakes the server early
+  useEffect(() => () => setPageContext?.(null), [setPageContext])  // results vanish when leaving the tab
 
   const run = async patients => {
     setBusy(true); setErr(''); setSlow(false)
@@ -225,7 +348,7 @@ export default function DrugPrediction() {
       {busy && slow && <div className="dp-alert warn">Starting the prediction server — this can take up to a minute the first time.</div>}
       <div style={{ display: mode === 'manual' ? 'block' : 'none' }}><Manual onRun={run} busy={busy} /></div>
       <div style={{ display: mode === 'upload' ? 'block' : 'none' }}><Upload onRun={run} busy={busy} /></div>
-      {data && <Results data={data} />}
+      {data && <Results data={data} setPageContext={setPageContext} />}
     </div>
   )
 }

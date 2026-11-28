@@ -13,7 +13,9 @@ load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 BASE = "https://generativelanguage.googleapis.com/v1beta"
 EMBED_MODEL = os.getenv("GEMINI_EMBED_MODEL", "gemini-embedding-001")
-CHAT_MODEL = os.getenv("GEMINI_CHAT_MODEL", "gemini-2.5-flash")
+CHAT_MODEL = os.getenv("GEMINI_CHAT_MODEL", "gemini-3.5-flash-lite")
+# Web lookup has its own model: Google Search grounding returned a quota error on the lite chat model
+SEARCH_MODEL = os.getenv("GEMINI_SEARCH_MODEL", "gemini-2.5-flash")
 
 
 def api_key() -> str | None:
@@ -70,7 +72,10 @@ def _to_gemini(messages, tools=None):
                         args = json.loads(fn.get("arguments") or "{}")
                     except json.JSONDecodeError:
                         args = {}
-                    parts.append({"functionCall": {"name": fn["name"], "args": args}})
+                    part = {"functionCall": {"name": fn["name"], "args": args}}
+                    if call.get("thought_signature"):  # newer models reject tool turns that drop this
+                        part["thoughtSignature"] = call["thought_signature"]
+                    parts.append(part)
                 contents.append({"role": "model", "parts": parts})
             else:
                 contents.append({"role": "model", "parts": [{"text": m.get("content") or ""}]})
@@ -96,17 +101,30 @@ def _to_gemini(messages, tools=None):
 def _message_from_candidate(candidate) -> dict:
     parts = candidate.get("content", {}).get("parts", [])
     text = "".join(p["text"] for p in parts if "text" in p)
-    calls = [p["functionCall"] for p in parts if "functionCall" in p]
+    calls = [p for p in parts if "functionCall" in p]
     out = {"content": text}
     if calls:
-        out["tool_calls"] = [{"id": f"call_{i}", "function": {"name": c["name"], "arguments": json.dumps(c.get("args", {}))}}
-                              for i, c in enumerate(calls)]
+        out["tool_calls"] = [{"id": f"call_{i}", "thought_signature": p.get("thoughtSignature"),
+                              "function": {"name": p["functionCall"]["name"],
+                                           "arguments": json.dumps(p["functionCall"].get("args", {}))}}
+                             for i, p in enumerate(calls)]
     return out
 
 
-def chat(messages, tools=None, temperature=0.1, max_tokens=900) -> dict:
+THINKING_BUDGET = int(os.getenv("GEMINI_THINKING_BUDGET", "512"))
+
+
+def _gen_config(temperature, max_tokens, model=None) -> dict:
+    cfg = {"temperature": temperature, "maxOutputTokens": max_tokens}
+    if "2.5" in (model or CHAT_MODEL):
+        # 2.5 models think by default and those tokens count against maxOutputTokens, which truncates answers
+        cfg["thinkingConfig"] = {"thinkingBudget": THINKING_BUDGET}
+    return cfg
+
+
+def chat(messages, tools=None, temperature=0.1, max_tokens=2500) -> dict:
     system, contents, gemini_tools = _to_gemini(messages, tools)
-    body = {"contents": contents, "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens}}
+    body = {"contents": contents, "generationConfig": _gen_config(temperature, max_tokens)}
     if system:
         body["systemInstruction"] = {"parts": [{"text": system}]}
     if gemini_tools:
@@ -116,10 +134,29 @@ def chat(messages, tools=None, temperature=0.1, max_tokens=900) -> dict:
         return _message_from_candidate(r.json()["candidates"][0])
 
 
-def chat_stream(messages, temperature=0.1, max_tokens=900):
+def web_search(prompt: str, max_tokens=700) -> dict:
+    """One Google-Search-grounded call. Kept separate from chat(): Gemini 2.5 cannot combine google_search with
+    function declarations in the same request. Returns {"text", "sources": [{"title", "url"}]}."""
+    body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "tools": [{"google_search": {}}], "generationConfig": _gen_config(0.2, max_tokens, SEARCH_MODEL)}
+    with httpx.Client(timeout=60) as c:
+        # one attempt only: backing off cannot clear a daily usage limit and would stall the chat answer
+        r = _post_with_retry(c, f"{BASE}/models/{SEARCH_MODEL}:generateContent", body, retries=1)
+    cand = r.json()["candidates"][0]
+    text = "".join(p.get("text", "") for p in cand.get("content", {}).get("parts", []))
+    sources, seen = [], set()
+    for ch in cand.get("groundingMetadata", {}).get("groundingChunks", []):
+        web = ch.get("web") or {}
+        if web.get("uri") and web["uri"] not in seen:
+            seen.add(web["uri"])
+            sources.append({"title": web.get("title") or web["uri"], "url": web["uri"]})
+    return {"text": text, "sources": sources[:4]}
+
+
+def chat_stream(messages, temperature=0.1, max_tokens=2500):
     """Yields text deltas."""
     system, contents, _ = _to_gemini(messages)
-    body = {"contents": contents, "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens}}
+    body = {"contents": contents, "generationConfig": _gen_config(temperature, max_tokens)}
     if system:
         body["systemInstruction"] = {"parts": [{"text": system}]}
     with httpx.Client(timeout=None) as c:

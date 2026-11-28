@@ -1,9 +1,11 @@
 """Data-integrity and retrieval checks. Run from repo root:  .venv/Scripts/python -m pytest tests -q
 Needs no API key (BM25 path). Rebuild data first: backend/ingest/build_genes.py then build_corpus.py."""
+import json
+
 import openpyxl
 import pytest
 
-from backend.rag import chat, retriever, store, tools
+from backend.rag import chat, insights, retriever, store, tools
 
 XLSX = "data/raw/OSCC_gene_list.xlsx"
 
@@ -111,3 +113,203 @@ def test_llm_failure_degrades_to_retrieval(monkeypatch):
     events = list(chat.answer("What does ERCC1 do?"))
     assert any(e["type"] == "error" for e in events)
     assert "ERCC1" in "".join(e.get("text", "") for e in events if e["type"] == "token")
+
+
+# ---------- modes, web concepts, prediction insights ----------
+
+def _fake_llm(monkeypatch, seen, tool_call=None):
+    """Fake Gemini: optionally one tool call, then a streamed answer. Records prompts and generation settings."""
+    def fake_chat(msgs, tools=None, **kw):
+        seen.setdefault("chat_kw", kw)
+        seen["system"] = msgs[0]["content"]
+        if tool_call and not any(m["role"] == "tool" for m in msgs):
+            return {"content": "", "tool_calls": [{"id": "t1", "function": tool_call}]}
+        seen["tools"] = [m["content"] for m in msgs if m["role"] == "tool"]
+        seen["user"] = [m["content"] for m in msgs if m["role"] == "user"][-1]
+        return {"content": None}
+
+    def fake_stream(msgs, **kw):
+        seen["stream_kw"] = kw
+        seen["stream_msgs"] = msgs
+        return iter(["Answer [Sheet: TP53]\n<<FOLLOWUPS>> a? | b?"])
+    monkeypatch.setattr("backend.rag.gemini_client.available", lambda: True)
+    monkeypatch.setattr("backend.rag.gemini_client.chat", fake_chat)
+    monkeypatch.setattr("backend.rag.gemini_client.chat_stream", fake_stream)
+    monkeypatch.setattr("backend.rag.retriever.dense_ready", lambda: False)
+
+
+def test_modes_differ_in_prompt_retrieval_and_budget(monkeypatch):
+    out = {}
+    for mode in ("simple", "technical"):
+        seen = {}
+        _fake_llm(monkeypatch, seen)
+        events = list(chat.answer("What does TP53 do?", mode=mode))
+        out[mode] = seen
+        assert events[-1]["type"] == "done"
+    assert "ANSWER STYLE = SIMPLE" in out["simple"]["system"] and "ANSWER STYLE = TECHNICAL" in out["technical"]["system"]
+    assert "### Evidence" in out["technical"]["system"] and "Words used" in out["simple"]["system"]
+    assert out["simple"]["stream_kw"]["max_tokens"] < out["technical"]["stream_kw"]["max_tokens"]
+    assert chat.MODE_CFG["simple"]["k"] < chat.MODE_CFG["technical"]["k"]
+
+
+def test_followups_are_stripped_from_history(monkeypatch):
+    seen = {}
+    _fake_llm(monkeypatch, seen)
+    hist = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "Hello.\n<<FOLLOWUPS>> x? | y?"}]
+    list(chat.answer("What does TP53 do?", history=hist))
+    assert all("<<FOLLOWUPS>>" not in m["content"] for m in seen["stream_msgs"][1:-1])
+
+
+def test_explain_concept_adds_web_sources(monkeypatch):
+    tools._web_lookup.cache_clear()
+    monkeypatch.setattr("backend.rag.gemini_client.web_search",
+                        lambda prompt, **kw: {"text": "Apoptosis is programmed cell death.",
+                                              "sources": [{"title": "wikipedia.org", "url": "https://example.org/a"}]})
+    seen = {}
+    _fake_llm(monkeypatch, seen, {"name": "explain_concept", "arguments": '{"term": "apoptosis"}'})
+    events = list(chat.answer("I don't know what apoptosis is"))
+    web = [s for e in events if e["type"] == "sources" for s in e["sources"] if s["tier"] == "W"]
+    assert web and web[0]["label"] == "Web: wikipedia.org" and web[0]["url"] == "https://example.org/a"
+    assert "programmed cell death" in seen["tools"][0]
+
+
+def test_explain_concept_failure_is_not_cached(monkeypatch):
+    tools._web_lookup.cache_clear()
+    monkeypatch.setattr("backend.rag.gemini_client.available", lambda: True)
+
+    def boom(*a, **k):
+        raise RuntimeError("quota")
+    monkeypatch.setattr("backend.rag.gemini_client.web_search", boom)
+    assert "error" in tools.explain_concept("ic50")
+    monkeypatch.setattr("backend.rag.gemini_client.web_search", lambda p, **k: {"text": "ok", "sources": [{"title": "a", "url": "u"}]})
+    assert tools.explain_concept("ic50")["general_explanation"] == "ok"
+
+
+def test_il6_alias_and_dense_size_mismatch():
+    assert store.find_gene("IL-6")["symbol"] == store.find_gene("IL6")["symbol"]
+    assert retriever.search("TP53", query_vec=[0.1] * 7)["hits"]  # wrong-size vector is ignored, not a crash
+
+
+SAMPLE = {"id": "HNC061", "total_genes": 24, "drugs": [
+    {"drug": "Docetaxel", "positive": 3, "opposing": 1, "genes": [
+        {"gene": "BAX", "status": "responding", "fold_change": 2.1}, {"gene": "TP53", "status": "responding", "fold_change": 1.8},
+        {"gene": "PTEN", "status": "responding", "fold_change": 1.4}, {"gene": "ABCG2", "status": "opposing", "fold_change": 2.5}]},
+    {"drug": "Cisplatin", "positive": 3, "opposing": 1, "genes": [
+        {"gene": "BAX", "status": "responding", "fold_change": 1.5}, {"gene": "TP53", "status": "responding", "fold_change": 1.2},
+        {"gene": "ABCG2", "status": "responding", "fold_change": 0.6}, {"gene": "PTEN", "status": "opposing", "fold_change": 0.7}]},
+    {"drug": "Methotrexate", "positive": 1, "opposing": 3, "genes": [
+        {"gene": "BAX", "status": "responding", "fold_change": 1.1}, {"gene": "TP53", "status": "opposing", "fold_change": 0.9},
+        {"gene": "PTEN", "status": "opposing", "fold_change": 0.8}, {"gene": "IL-6", "status": "opposing", "fold_change": 1.9}]},
+]}
+
+
+def test_insight_facts_are_computed_not_guessed():
+    f = insights.facts(SAMPLE)
+    assert f["top"] == ["Docetaxel", "Cisplatin"] and f["tie_at_top"]
+    assert [d["rank"] for d in f["ranked"]] == [1, 1, 2]
+    assert f["responding_for_all_drugs"] == ["BAX"]
+    assert "IL-6" not in f["genes_not_entered"] and "GSK3B" in f["genes_not_entered"]
+    cohort = insights.facts(SAMPLE, cohort=[SAMPLE, {"drugs": [{"drug": "Methotrexate", "positive": 5, "genes": []}]}])
+    assert cohort["cohort"]["times_ranked_first"] == {"Docetaxel": 1, "Cisplatin": 1, "Methotrexate": 1}
+
+
+def test_insights_never_send_patient_id(monkeypatch):
+    seen = {}
+    _fake_llm(monkeypatch, seen)
+    events = list(insights.explain(SAMPLE, mode="simple"))
+    prompt = json.dumps(seen["stream_msgs"])
+    assert "HNC061" not in prompt and "Prediction result" in prompt and "STYLE = SIMPLE" in prompt
+    labels = [s["label"] for e in events if e["type"] == "sources" for s in e["sources"]]
+    assert "Prediction result" in labels and "Sheet: BAX" in labels
+    assert events[-1]["type"] == "done"
+
+
+def test_chat_uses_page_context(monkeypatch):
+    seen = {}
+    _fake_llm(monkeypatch, seen)
+    list(chat.answer("why is the top drug first?", page_context={"tab": "predict", "result": SAMPLE}))
+    assert "[Prediction result]" in seen["user"] and "HNC061" not in seen["user"]
+
+
+def test_explain_concept_refuses_panel_genes(monkeypatch):
+    monkeypatch.setattr("backend.rag.gemini_client.available", lambda: True)
+    monkeypatch.setattr("backend.rag.gemini_client.web_search", lambda *a, **k: pytest.fail("web called for a gene"))
+    assert "get_gene" in tools.explain_concept("TP53")["error"]
+
+
+def test_thought_signature_survives_the_tool_round_trip():
+    from backend.rag import gemini_client as mc
+    msg = mc._message_from_candidate({"content": {"parts": [
+        {"functionCall": {"name": "study_overview", "args": {}}, "thoughtSignature": "abc"}]}})
+    _, contents, _ = mc._to_gemini([{"role": "assistant", **msg}])
+    assert contents[0]["parts"][0]["thoughtSignature"] == "abc"
+
+
+def test_quota_error_is_explained():
+    err = RuntimeError("x")
+    err.response = type("R", (), {"status_code": 429})()
+    assert "usage limit" in chat.llm_error_message(err)
+
+
+# ---------- FAISS vector index ----------
+import numpy as np  # noqa: E402
+
+from backend.rag import vector_index  # noqa: E402
+
+
+@pytest.fixture
+def fresh_index():
+    vector_index._load.cache_clear()
+    yield
+    vector_index._load.cache_clear()
+
+
+def test_faiss_index_is_built_and_used(fresh_index):
+    s = vector_index.status()
+    assert s["backend"] == "faiss", s
+    assert s["vectors"] == len(store.corpus()) and s["index_type"] == "IndexFlatIP" and s["metric"] == "cosine"
+
+
+def test_faiss_matches_exact_numpy_search(fresh_index):
+    v = np.load(vector_index.VECTORS_FILE).astype(np.float32)
+    m = v / np.linalg.norm(v, axis=1, keepdims=True)
+    for i in range(0, len(v), 15):
+        ids, sims = vector_index.search(v[i], k=10)
+        exact = m @ m[i]
+        assert ids[0] == i and abs(sims[0] - 1) < 1e-4  # a chunk's own vector is its best match
+        np.testing.assert_allclose(sims, np.sort(exact)[::-1][:10], atol=1e-4)  # same scores as exact search
+        np.testing.assert_allclose(exact[ids], sims, atol=1e-4)
+
+
+def test_dense_search_finds_chunk_by_meaning(fresh_index, monkeypatch):
+    monkeypatch.setattr("backend.rag.retriever.dense_ready", lambda: True)
+    corpus = store.corpus()
+    i = next(n for n, c in enumerate(corpus) if c["citation"] == "Sheet: ERCC1")
+    vec = np.load(vector_index.VECTORS_FILE)[i]
+    hits = retriever.search("excision repair", k=6, query_vec=vec)["hits"]
+    assert "Sheet: ERCC1" in [h["citation"] for h in hits[:3]]
+
+
+def test_stale_index_falls_back_to_numpy(fresh_index, monkeypatch):
+    monkeypatch.setattr(vector_index, "corpus_fingerprint", lambda: "changed")
+    s = vector_index.status()
+    assert s["backend"] == "numpy" and "stale" in s["fallback_reason"]
+    assert len(vector_index.search(np.load(vector_index.VECTORS_FILE)[0], k=5)[0]) == 5
+
+
+def test_missing_faiss_falls_back_to_numpy(fresh_index, monkeypatch):
+    monkeypatch.setattr(vector_index, "faiss", None)
+    assert vector_index.status()["backend"] == "numpy"
+
+
+def test_other_embedding_model_disables_dense_search(fresh_index, monkeypatch):
+    monkeypatch.setattr("backend.rag.gemini_client.EMBED_MODEL", "some-other-embedding-model")
+    assert not retriever.dense_ready()
+
+
+def test_health_reports_vector_index(fresh_index):
+    from fastapi.testclient import TestClient
+
+    from backend.main import app
+    vi = TestClient(app).get("/api/health").json()["vector_index"]
+    assert vi["backend"] == "faiss" and vi["vectors"] == len(store.corpus())

@@ -6,11 +6,11 @@ from collections import Counter, defaultdict, deque
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .rag import chat as chat_mod
 from .rag import gemini_client as mc
-from .rag import retriever, store
+from .rag import insights, retriever, store, vector_index
 from .rag.store import DATA
 
 app = FastAPI(title="OSCC Gene Explorer")
@@ -21,7 +21,8 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http
 @app.get("/api/health")
 def health():
     return {"genes": len(store.genes()), "chunks": len(store.corpus()), "llm": mc.available(),
-            "dense_index": retriever.dense_ready(), "chat_model": mc.CHAT_MODEL if mc.available() else None}
+            "dense_index": retriever.dense_ready(), "vector_index": vector_index.status(),
+            "chat_model": mc.CHAT_MODEL if mc.available() else None}
 
 
 @app.get("/api/genes")
@@ -103,11 +104,38 @@ def literature():
     }
 
 
+MAX_CONTEXT_CHARS = 150_000  # one patient's result + a slim cohort of up to 200 patients
+
+
+def _bounded(v):
+    if v is not None and len(json.dumps(v, default=str)) > MAX_CONTEXT_CHARS:
+        raise ValueError("context too large")
+    return v
+
+
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     history: list[dict] = Field(default=[], max_length=20)
     mode: str = "technical"
     focus_gene: str | None = Field(default=None, max_length=40)
+    page_context: dict | None = None  # e.g. {"tab": "predict", "result": {...}} from the Drug prediction tab
+
+    @field_validator("page_context")
+    @classmethod
+    def size_limit(cls, v):
+        return _bounded(v)
+
+
+class InsightIn(BaseModel):
+    result: dict
+    mode: str = "technical"
+    cohort: list[dict] | None = Field(default=None, max_length=200)
+    warnings: list[str] = Field(default=[], max_length=20)
+
+    @field_validator("result", "cohort")
+    @classmethod
+    def size_limit(cls, v):
+        return _bounded(v)
 
 
 CHAT_LIMIT, CHAT_WINDOW_S = 50, 600
@@ -130,8 +158,19 @@ def chat(body: ChatIn, request: Request):
     if _rate_limited(request):
         raise HTTPException(429, "Too many questions; please wait a few minutes.")
 
+    return _sse(chat_mod.answer(body.message, body.history, body.mode, body.focus_gene, body.page_context))
+
+
+@app.post("/api/predict/insights")
+def predict_insights(body: InsightIn, request: Request):
+    if _rate_limited(request):
+        raise HTTPException(429, "Too many requests; please wait a few minutes.")
+    return _sse(insights.explain(body.result, body.mode, body.cohort, body.warnings))
+
+
+def _sse(events):
     def stream():
-        for ev in chat_mod.answer(body.message, body.history, body.mode, body.focus_gene):
+        for ev in events:
             yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
     return StreamingResponse(stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

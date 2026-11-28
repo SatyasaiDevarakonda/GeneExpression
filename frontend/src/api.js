@@ -20,9 +20,9 @@ export function useApi(path) {
 export const statusText = s => (s === 'up' ? 'Up' : s === 'down' ? 'Down' : 'n.s.')
 export const statusGlyph = s => (s === 'up' ? '▲' : s === 'down' ? '▼' : '–')
 
-/** Streams /api/chat server-sent events. onEvent receives each parsed event. */
-export async function streamChat(body, onEvent, signal) {
-  const r = await fetch('/api/chat', {
+/** Streams server-sent events from /api/chat (or another SSE endpoint). onEvent receives each parsed event. */
+export async function streamChat(body, onEvent, signal, url = '/api/chat') {
+  const r = await fetch(url, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
   })
   if (!r.ok || !r.body) {

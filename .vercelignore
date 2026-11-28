@@ -10,3 +10,5 @@ frontend/dist
 tests
 *.pdf
 *.xlsx
+
+*.mp4

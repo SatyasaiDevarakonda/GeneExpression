@@ -26,7 +26,9 @@ export default function App() {
   const [dock, setDock] = useState(false)
   const [focusGene, setFocusGene] = useState(null)
   const [theme, setTheme] = useState(() => { try { return localStorage.getItem('theme') } catch { return null } })
-  const chat = useChat()
+  const [predictCtx, setPredictCtx] = useState(null)   // result on the Drug prediction tab, for page-aware chat
+  const onPredictTab = tab === 'predict' && !!predictCtx
+  const chat = useChat(onPredictTab ? predictCtx : null)
   const { data: health } = useApi('/api/health')
 
   useEffect(() => { location.hash = tab }, [tab])
@@ -62,10 +64,10 @@ export default function App() {
           <div className="disclaimer">Research-use only. This dashboard summarises a study dataset and published literature; it is not medical advice.</div>
           {tab === 'chat'
             ? <Chat chat={chat} focusGene={focusGene} page health={health} />
-            : <Current openGene={setDrawer} ask={ask} goto={setTab} />}
+            : <Current openGene={setDrawer} ask={ask} goto={setTab} setPageContext={setPredictCtx} />}
         </main>
       </div>
-      {docked && <Chat chat={chat} focusGene={focusGene} onClose={() => setDock(false)} health={health} />}
+      {docked && <Chat chat={chat} focusGene={focusGene} onClose={() => setDock(false)} health={health} onPredictTab={onPredictTab} />}
       {drawer && <GeneDrawer symbol={drawer} onClose={() => setDrawer(null)} ask={ask} />}
     </div>
   )
