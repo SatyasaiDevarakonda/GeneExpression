@@ -18,8 +18,20 @@ export default function Network({ openGene }) {
     return () => mo.disconnect()
   }, [])
 
+  const [shown, setShown] = useState(true)   // false while the tab is hidden
   useEffect(() => {
-    if (!data || !box.current) return
+    if (!box.current) return
+    const ro = new ResizeObserver(([e]) => { setShown(e.contentRect.width > 0); cy.current?.resize() })
+    ro.observe(box.current)
+    return () => ro.disconnect()
+  }, [data])
+
+  const built = useRef('')
+  useEffect(() => {
+    if (!data || !box.current || !shown) return
+    const key = `${hub}|${themeTick}`
+    if (cy.current && built.current === key) return   // coming back to the tab keeps the layout and zoom
+    built.current = key
     const hubs = new Set(hub === 'off' ? [] : data.hubs[hub].slice(0, 10).map(h => h[0]))
     const up = css('--up'), down = css('--down'), ink = css('--ink'), line = css('--muted'), surface = css('--surface')
     cy.current?.destroy()
@@ -52,8 +64,8 @@ export default function Network({ openGene }) {
       cy.current.elements().not(nb).addClass('dim')
     })
     cy.current.on('mouseout', 'node', () => cy.current.elements().removeClass('dim'))
-    return () => { cy.current?.destroy(); cy.current = null }
-  }, [data, hub, themeTick, openGene])
+  }, [data, hub, themeTick, openGene, shown])
+  useEffect(() => () => { cy.current?.destroy(); cy.current = null }, [])
 
   return (
     <Loading data={data} error={error}>

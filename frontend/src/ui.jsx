@@ -1,4 +1,5 @@
 import { statusGlyph, statusText } from './api'
+import { P_VALUE } from './format'
 
 export function Status({ s }) {
   return <span className={`chip ${s}`}>{statusGlyph(s)} {statusText(s)}</span>
@@ -15,5 +16,5 @@ export function AskButton({ ask, q, children = 'Ask the chatbot', gene }) {
 }
 
 export function Sig({ s }) {
-  return <span className="muted small">{s === 'ns' ? 'n.s.' : s}</span>
+  return <span className="muted small">{s === 'ns' ? 'n.s.' : P_VALUE[s] || s}</span>
 }

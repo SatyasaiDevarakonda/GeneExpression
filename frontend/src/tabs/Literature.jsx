@@ -1,9 +1,33 @@
 import { useMemo, useState } from 'react'
 import { useApi } from '../api'
-import { Loading } from '../ui'
+import { plainSignificance } from '../format'
+import { Loading, Sig } from '../ui'
+
+const isFig6 = c => c.text.startsWith('Fig. 6 of the in-vitro paper')
+
+function Fig6Table({ rows, openGene }) {
+  return (
+    <>
+      <p>Fig. 6: gene expression in KB cells after 24 h at the IC50 dose of docetaxel (DTX, 6.25 nM) or methotrexate
+        (MTX, 100 µM). Values are fold change compared with untreated cells (1.0 = no change), normalised to beta-actin, and
+        were read from the bar labels. n.s. = not significant.</p>
+      <div className="table-wrap"><table>
+        <thead><tr><th>Gene</th><th>Category</th><th>DTX fold change</th><th>MTX fold change</th></tr></thead>
+        <tbody>{rows.map(r => (
+          <tr key={r.symbol}>
+            <td><button className="chip ns" style={{ border: 0 }} onClick={() => openGene(r.symbol)}>{r.symbol}</button></td>
+            <td>{r.paper_category}</td>
+            {r.drugs.map(d => <td key={d.drug}>{d.fold_change} <Sig s={d.significance} /></td>)}
+          </tr>
+        ))}</tbody>
+      </table></div>
+    </>
+  )
+}
 
 export default function Literature({ openGene, ask }) {
   const { data, error } = useApi('/api/literature')
+  const { data: study } = useApi('/api/drug-study')
   const [q, setQ] = useState('')
   const [src, setSrc] = useState('')
   const needle = q.toLowerCase()
@@ -45,7 +69,9 @@ export default function Literature({ openGene, ask }) {
               {c.genes.slice(0, 8).map(g => <button key={g} className="chip ns" style={{ border: 0 }} onClick={() => openGene(g)}>{g}</button>)}
               <button className="btn small" style={{ marginLeft: 'auto' }} onClick={() => ask(`Summarise this passage from the ${c.source} (p.${c.page}): ${c.text.slice(0, 150)}…`)}>💬 Explain</button>
             </div>
-            <p style={{ marginBottom: 0 }}>{c.text}</p>
+            {isFig6(c) && study
+              ? <Fig6Table rows={study.rtpcr} openGene={openGene} />
+              : <p style={{ marginBottom: 0 }}>{plainSignificance(c.text)}</p>}
           </div>
         ))}
       </div>

@@ -70,7 +70,7 @@ Simple counts ('12 genes') are fine.
 
 TECH_ADDON = """
 ANSWER STYLE = TECHNICAL. Audience: researchers.
-- Be precise: fold changes with significance stars and drug (DTX/MTX), IC50s, exact counts, HGNC symbols (give the sheet \
+- Be precise: fold changes with significance written as p-values (e.g. p<0.001 or n.s.; never asterisks) and drug (DTX/MTX), IC50s, exact counts, HGNC symbols (give the sheet \
 alias when it differs, e.g. CASP3/CAS3), evidence tier (A/B/C/W) for each claim.
 - About 350 words. Structure, in Markdown, with these headings:
   ### Answer  (2-3 precise sentences)

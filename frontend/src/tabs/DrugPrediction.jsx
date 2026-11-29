@@ -181,39 +181,36 @@ const RESULT_QUESTIONS = {
 }
 const OTHER_MODE = { simple: 'technical', technical: 'simple' }
 
-/** A chat about the result on screen: every question is sent with this result and the insight shown above. */
-function ResultChat({ context, mode, insight }) {
+/** A chat about one result: every question is sent with that result and, if ready, the insight written for it. */
+function ResultChat({ context, mode, insight, hidden }) {
   const seed = insight ? [{ role: 'user', content: 'Explain these prediction results.' }, { role: 'assistant', content: insight }] : []
   const chat = useChat(context, seed)
   const [text, setText] = useState('')
   const log = useRef(null)
-  useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }) }, [chat.messages])
+  useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }) }, [chat.messages, hidden])
   const ask = q => chat.send(q, null, mode)
   const submit = e => { e.preventDefault(); if (!chat.loading && text.trim()) { ask(text); setText('') } }
   const last = chat.messages.length - 1
   return (
-    <div className="dp-chat">
-      <div className="dp-chat-head">
-        <b>Ask about this result</b>
-        <span className="muted small">answers in {mode === 'simple' ? 'Simple' : 'Technical'} style</span>
-        {chat.messages.length > 0 && <button type="button" className="btn small" onClick={chat.clear}>Clear</button>}
+    <div className="dp-chat" hidden={hidden}>
+      <div className="dp-chat-log" ref={log}>
+        {chat.messages.length === 0 && (
+          <>
+            <div className="muted small">Ask anything about this ranking. Answers use the result shown, the gene data and the papers.</div>
+            <div className="dp-starters">{RESULT_QUESTIONS[mode].map(q => <button type="button" key={q} onClick={() => ask(q)}>{q}</button>)}</div>
+          </>
+        )}
+        {chat.messages.map((m, i) => (
+          <Message key={i} m={m} busy={chat.loading && i === last}
+            onFollowup={i === last ? ask : null}
+            onReask={i === last ? x => chat.send(x.question, null, OTHER_MODE[x.mode]) : null} />
+        ))}
       </div>
-      {chat.messages.length > 0 && (
-        <div className="dp-chat-log" ref={log}>
-          {chat.messages.map((m, i) => (
-            <Message key={i} m={m} busy={chat.loading && i === last}
-              onFollowup={i === last ? ask : null}
-              onReask={i === last ? x => chat.send(x.question, null, OTHER_MODE[x.mode]) : null} />
-          ))}
-        </div>
-      )}
-      {chat.messages.length === 0 && (
-        <div className="suggest">{RESULT_QUESTIONS[mode].map(q => <button type="button" key={q} onClick={() => ask(q)}>{q}</button>)}</div>
-      )}
       <form className="chat-form" onSubmit={submit}>
         <input value={text} onChange={e => setText(e.target.value)} maxLength={2000}
-          placeholder="Ask about this ranking, a gene or any term…" aria-label="Question about this result" />
+          placeholder="Ask about this result…" aria-label="Question about this result" />
         <button className="btn primary" disabled={chat.loading || !text.trim()}>Send</button>
+        {chat.messages.length > 0 && <button type="button" className="btn" onClick={chat.clear}>Clear</button>}
       </form>
     </div>
   )
@@ -221,7 +218,7 @@ function ResultChat({ context, mode, insight }) {
 
 const insightCache = new Map()   // finished insights, so revisiting a patient or style costs no model call
 
-function Insight({ r, cohort, warnings }) {
+function Assistant({ r, patient, patientKey, cohort, warnings }) {
   const [mode, setMode] = useState('simple')
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -230,6 +227,12 @@ function Insight({ r, cohort, warnings }) {
   const key = useMemo(() => JSON.stringify([mode, body]), [mode, body])
   const resultKey = useMemo(() => JSON.stringify(body), [body])
   const context = useMemo(() => ({ tab: 'predict', ...body }), [body])
+  const [view, setView] = useState('insight')
+  // one chat thread per patient and result, all kept: looking at another patient and back does not lose the
+  // conversation. patientKey stays in the browser; it only keeps two patients with identical values apart.
+  const threadKey = `${patientKey}|${resultKey}`
+  const threads = useRef(new Map())
+  threads.current.set(threadKey, context)
 
   const run = async () => {
     abort.current?.abort()
@@ -262,21 +265,37 @@ function Insight({ r, cohort, warnings }) {
   }, [key])
 
   return (
-    <div className="card dp-insight">
-      <div className="dp-insight-head">
-        <h3>AI insight</h3>
-        <span className="seg" role="group" aria-label="Insight style">
-          <button aria-pressed={mode === 'simple'} onClick={() => setMode('simple')}>Simple</button>
-          <button aria-pressed={mode === 'technical'} onClick={() => setMode('technical')}>Technical</button>
-        </span>
-        <button className="btn" onClick={run} disabled={busy}>{busy ? 'Explaining…' : 'Regenerate'}</button>
+    <div className="card dp-panel">
+      <div className="dp-panel-head">
+        <div className="dp-panel-title">
+          <b>AI assistant</b>
+          <span className="muted small">{patient}</span>
+          <span className="seg" role="group" aria-label="Answer style">
+            <button aria-pressed={mode === 'simple'} onClick={() => setMode('simple')}>Simple</button>
+            <button aria-pressed={mode === 'technical'} onClick={() => setMode('technical')}>Technical</button>
+          </span>
+        </div>
+        <div className="dp-views" role="tablist">
+          <button role="tab" aria-selected={view === 'insight'} onClick={() => setView('insight')}>Insight</button>
+          <button role="tab" aria-selected={view === 'ask'} onClick={() => setView('ask')}>Ask a question</button>
+        </div>
       </div>
-      {msg && <Message m={msg} busy={busy} />}
-      <div className="muted small">AI-written from the ranking, gene cards and papers. The patient ID is not sent.
-        Research use only; not medical advice.</div>
-      {/* keyed by result: another patient starts a fresh thread, changing style keeps it */}
-      <ResultChat key={resultKey} context={context} mode={mode}
-        insight={!busy && !msg?.error ? msg?.content : ''} />
+      <div className="dp-view" hidden={view !== 'insight'}>
+        <div className="dp-insight-body">
+          {msg && <Message m={msg} busy={busy} />}
+        </div>
+        <div className="dp-insight-foot">
+          <button className="btn small" onClick={run} disabled={busy}>{busy ? 'Explaining…' : 'Regenerate'}</button>
+          <button className="btn small primary" onClick={() => setView('ask')}>Ask about this →</button>
+        </div>
+      </div>
+      <div className="dp-view" hidden={view !== 'ask'}>
+        {[...threads.current].map(([k, ctx]) => (
+          <ResultChat key={k} context={ctx} mode={mode} hidden={k !== threadKey}
+            insight={k === threadKey && !busy && !msg?.error ? msg?.content : ''} />
+        ))}
+      </div>
+      <div className="muted dp-note">AI-written; check the citations. The patient ID is not sent. Research use only; not medical advice.</div>
     </div>
   )
 }
@@ -301,11 +320,15 @@ function Results({ data, setPageContext }) {
     if (!setPageContext) return
     setPageContext(current ? { tab: 'predict', result: slim(current), cohort, warnings: data.warnings } : null)
   }, [current, cohort, data.warnings, setPageContext])
+  const top = useRef(null)
+  useEffect(() => { top.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }) }, [data])   // show the new result
   if (!res.length) return data.warnings.length ? <div className="dp-alert warn">{data.warnings.join(' · ')}</div> : null
   return (
-    <div>
+    <div className="dp-results" ref={top}>
       <div className="dp-res-head">
         <h2>Drug ranking{res.length === 1 ? ` · ${res[0].id}` : ''}</h2>
+        <button className="btn dp-jump" onClick={() => top.current?.querySelector('.dp-side')?.scrollIntoView({ behavior: 'smooth' })}>
+          AI assistant ↓</button>
         <button className="btn" onClick={() => exportCsv(res)}>Export CSV</button>
       </div>
       {data.warnings.length > 0 && <div className="dp-alert warn">{data.warnings.map(w => <div key={w}>{w}</div>)}</div>}
@@ -314,8 +337,12 @@ function Results({ data, setPageContext }) {
           {res.map((r, k) => <button key={r.id + k} className={k === i ? 'on' : ''} onClick={() => setI(k)}>{r.id}</button>)}
         </div>
       )}
-      <Insight r={current} cohort={cohort} warnings={data.warnings} />
-      <Patient r={current} />
+      <div className="dp-split">
+        <section className="dp-main" aria-label="Ranking"><Patient r={current} /></section>
+        <aside className="dp-side" aria-label="AI assistant">
+          <Assistant r={current} patient={current.id} patientKey={`${i}:${current.id}`} cohort={cohort} warnings={data.warnings} />
+        </aside>
+      </div>
     </div>
   )
 }
@@ -329,7 +356,6 @@ export default function DrugPrediction({ setPageContext }) {
   const [data, setData] = useState(null)
 
   useEffect(() => { fetch(`${API}/health`).catch(() => {}) }, [])   // wakes the server early
-  useEffect(() => () => setPageContext?.(null), [setPageContext])  // results vanish when leaving the tab
 
   const run = async patients => {
     setBusy(true); setErr(''); setSlow(false)

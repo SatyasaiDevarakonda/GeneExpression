@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { streamChat } from './api'
+import { plainSignificance } from './format'
 
 const MARKER = '<<FOLLOWUPS>>'
 const OTHER = { simple: 'technical', technical: 'simple' }
@@ -69,8 +70,7 @@ export function Message({ m, onFollowup, onReask, busy }) {
   const { body, followups } = splitFollowups(m.content)
   // turn known [labels] into links the renderer below shows as citation buttons
   const labels = Object.keys(byLabel).sort((a, b) => b.length - a.length)
-  // significance stars such as (***) are data, not Markdown bold/italic
-  const safe = body.replace(/(?<=\(|,\s)\*{1,4}(?=\)|,)/g, s => '\\*'.repeat(s.length))
+  const safe = plainSignificance(body)   // the paper's asterisks are shown as p-values
   // models sometimes put several labels in one bracket, "[A, B]": split those so each stays clickable
   const single = safe.replace(/\[\[([^\[\]]+)\]([^\[\]]*)\]/g, '[$1]$2')  // "[[Label] (Tier A)]"
   const split = single.replace(/\[([^\[\]]+)\](?!\()/g, (whole, inner) => {
@@ -107,7 +107,7 @@ export function Message({ m, onFollowup, onReask, busy }) {
           {openSrc.source === 'Paper summary' && (
             <div className="muted small">Summary written for this app from the paper. Check important details against the PDF.</div>
           )}
-          <div className="excerpt-text">{openSrc.excerpt}</div>
+          <div className="excerpt-text">{plainSignificance(openSrc.excerpt)}</div>
           {openSrc.url && <a href={openSrc.url} target="_blank" rel="noreferrer">Open source ↗</a>}
         </div>
       )}
@@ -142,10 +142,10 @@ const SUGGESTIONS = {
   ],
 }
 
-export default function Chat({ chat, focusGene, onClose, page, health, onPredictTab }) {
+export default function Chat({ chat, focusGene, onClose, page, health, onPredictTab, visible = true }) {
   const [text, setText] = useState('')
   const log = useRef(null)
-  useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }) }, [chat.messages])
+  useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }) }, [chat.messages, visible])
   const submit = e => { e.preventDefault(); chat.send(text, focusGene); setText('') }
   const last = chat.messages.length - 1
   const suggestions = onPredictTab

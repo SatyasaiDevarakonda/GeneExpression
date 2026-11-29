@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useApi } from '../api'
-import { Loading, Status } from '../ui'
+import { Loading, Sig, Status } from '../ui'
 
 function Tip({ active, payload }) {
   if (!active || !payload?.length) return null
@@ -10,8 +10,8 @@ function Tip({ active, payload }) {
     <div className="card small" style={{ padding: 10 }}>
       <b>{r.symbol}</b> <span className="muted">{r.paper_category}</span>
       <div>Sheet 2: <Status s={r.sheet_status} /></div>
-      <div style={{ color: 'var(--dtx)' }}>DTX: {r.dtx} ({r.dtxSig})</div>
-      <div style={{ color: 'var(--mtx)' }}>MTX: {r.mtx} ({r.mtxSig})</div>
+      <div style={{ color: 'var(--dtx)' }}>DTX: {r.dtx} <Sig s={r.dtxSig} /></div>
+      <div style={{ color: 'var(--mtx)' }}>MTX: {r.mtx} <Sig s={r.mtxSig} /></div>
       {r.conflict && <div className="chip warn" style={{ whiteSpace: 'normal' }}>⚠ differs from sheet 2</div>}
     </div>
   )

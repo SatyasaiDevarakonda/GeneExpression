@@ -32,6 +32,11 @@ export default function App() {
   const { data: health } = useApi('/api/health')
 
   useEffect(() => { location.hash = tab }, [tab])
+
+  // A tab is built the first time it is opened and then only hidden, so inputs, results, filters and chats survive
+  // switching tabs. (A page reload still starts fresh: nothing entered is written to browser storage.)
+  const [visited, setVisited] = useState(() => new Set([initialTab()]))
+  if (!visited.has(tab)) setVisited(new Set(visited).add(tab))
   useEffect(() => {
     const root = document.documentElement
     theme ? root.setAttribute('data-theme', theme) : root.removeAttribute('data-theme')
@@ -44,7 +49,6 @@ export default function App() {
     chat.send(q, gene)
   }
   const dark = theme ? theme === 'dark' : window.matchMedia?.('(prefers-color-scheme: dark)').matches
-  const Current = TABS.find(t => t[0] === tab)[2]
   const docked = dock && tab !== 'chat'
 
   return (
@@ -60,11 +64,15 @@ export default function App() {
             <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>
           ))}
         </nav>
-        <main className="content">
+        <main className={`content ${tab === 'predict' ? 'wide' : ''}`}>
           <div className="disclaimer">Research-use only. This dashboard summarises a study dataset and published literature; it is not medical advice.</div>
-          {tab === 'chat'
-            ? <Chat chat={chat} focusGene={focusGene} page health={health} />
-            : <Current openGene={setDrawer} ask={ask} goto={setTab} setPageContext={setPredictCtx} />}
+          {TABS.filter(([id]) => visited.has(id)).map(([id, , Tab]) => (
+            <div key={id} hidden={id !== tab}>
+              {id === 'chat'
+                ? <Chat chat={chat} focusGene={focusGene} page health={health} visible={tab === 'chat'} />
+                : <Tab openGene={setDrawer} ask={ask} goto={setTab} setPageContext={setPredictCtx} />}
+            </div>
+          ))}
         </main>
       </div>
       {docked && <Chat chat={chat} focusGene={focusGene} onClose={() => setDock(false)} health={health} onPredictTab={onPredictTab} />}
