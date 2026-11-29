@@ -58,37 +58,68 @@
 
 @media (max-width: 760px) { .dp-cols { grid-template-columns: 1fr; } .dp-drug { grid-template-columns: 1fr; } .dp-badge { display: none; } }
 
-/* results: ranking on the left, AI assistant on the right (stacked when there is not enough room) */
+/* results: compact ranking on the left, a large AI assistant on the right (stacked when there is not enough room) */
 .dp-results { container-type: inline-size; scroll-margin-top: 8px; }
-.dp-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.dp-results:has(.dp-panel.full) { container-type: normal; }
+.dp-results .dp-res-head { flex-wrap: wrap; margin: 18px 0 12px; }
+.dp-results .dp-res-head h2 { margin: 0; }
+.dp-results .dp-patients { margin: 0 auto 0 0; }
+.dp-results .dp-res-head > .btn:last-child { margin-left: auto; }
+.dp-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
 .dp-main, .dp-side { min-width: 0; }
 .dp-side { scroll-margin-top: 8px; }
-.card.dp-panel { display: flex; flex-direction: column; padding: 0; height: min(640px, 85vh); overflow: hidden; }
-.dp-panel-head { border-bottom: 1px solid var(--line); }
-.dp-panel-title { display: flex; align-items: center; gap: 8px; padding: 10px 14px; flex-wrap: wrap; }
-.dp-panel-title .seg { margin-left: auto; }
-.dp-views { display: flex; }
-.dp-views button { flex: 1; border: 0; border-bottom: 3px solid transparent; background: none; padding: 7px 0; font-weight: 600; color: var(--muted); }
-.dp-views button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
-.dp-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.dp-view[hidden], .dp-chat[hidden] { display: none; }
-.dp-insight-body { flex: 1; overflow-y: auto; padding: 12px 14px; }
-.dp-panel .msg.bot { max-width: 100%; }
-.dp-insight-body .msg.bot { background: none; border: 0; padding: 0; }
-.dp-insight-foot { display: flex; justify-content: space-between; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--line); }
-.dp-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.dp-chat-log { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; }
-.dp-starters { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-.dp-starters button { font-size: .82rem; text-align: left; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 5px 12px; }
-.dp-starters button:hover { border-color: var(--accent); }
-.dp-panel .chat-form { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
-.dp-panel .chat-form input { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
-.dp-note { font-size: .72rem; padding: 6px 14px 8px; border-top: 1px solid var(--line); }
+
+.card.dp-panel { display: flex; flex-direction: column; padding: 0; height: 80vh; min-height: 480px; overflow: hidden;
+  border: 2px solid var(--accent); box-shadow: 0 8px 28px rgba(31, 95, 174, .14); }
+.dp-panel-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 18px; background: var(--down-bg);
+  border-bottom: 1px solid var(--line); }
+.dp-spark { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--accent); color: #fff; font-size: 18px; }
+.dp-panel-name { display: flex; flex-direction: column; line-height: 1.25; margin-right: auto; }
+.dp-panel-name b { font-size: 1.12rem; }
+.dp-panel-head .seg button { padding: 6px 16px; font-size: .92rem; }
+
+.dp-thread { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.dp-thread[hidden] { display: none; }
+.dp-feed { position: relative; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 18px 22px; }
+.dp-feed > * { flex-shrink: 0; }
+.dp-panel .msg { font-size: .98rem; line-height: 1.65; }
+.dp-panel .msg.bot { max-width: 100%; padding: 12px 16px; }
+.dp-panel .md h3, .dp-panel .md h4 { font-size: 1.02rem; color: var(--ink); margin: 1rem 0 .35rem; }
+.dp-panel .md table { font-size: .88rem; }
+.dp-panel .md li { margin: .2rem 0; }
+.dp-insight-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.dp-insight-title h3 { margin: 0; font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); }
+.dp-insight .msg.bot { background: none; border: 0; padding: 0; }
+.dp-starters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 14px; border-top: 1px dashed var(--line); }
+.dp-starters > span { flex-basis: 100%; }
+.dp-starters button { font-size: .9rem; text-align: left; border: 1px solid var(--accent); color: var(--accent); background: var(--surface);
+  border-radius: 999px; padding: 6px 14px; }
+.dp-starters button:hover { background: var(--down-bg); }
+.dp-divider { display: flex; align-items: center; gap: 10px; font-size: .8rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .08em; color: var(--accent); padding-top: 14px; border-top: 1px dashed var(--line); }
+.dp-divider .btn { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.dp-ask { display: flex; gap: 10px; padding: 14px 18px 10px; border-top: 1px solid var(--line); }
+.dp-ask input { flex: 1; min-width: 0; padding: 12px 16px; font-size: 1rem; border: 1.5px solid var(--accent); border-radius: 12px; background: var(--surface); }
+.dp-ask input:focus { outline: 3px solid var(--down-bg); }
+.dp-ask .btn { padding: 0 22px; font-weight: 600; border-radius: 12px; }
+.dp-note { font-size: .74rem; padding: 0 18px 10px; }
 .dp-res-head .dp-jump { margin-right: 0; }
+
 @container (min-width: 900px) {
-  .dp-split { grid-template-columns: minmax(0, 1fr) minmax(360px, 430px); }
-  .dp-side { position: sticky; top: 12px; align-self: start; }
-  .card.dp-panel { height: max(460px, calc(100vh - 210px)); }  /* fits on screen right after Analyse and while stuck */
-  .dp-main .dp-cols { grid-template-columns: 1fr 1fr; }
+  .dp-split { grid-template-columns: minmax(340px, 2fr) minmax(0, 3fr); }
+  .dp-side { position: sticky; top: 10px; align-self: start; }
+  .card.dp-panel { height: max(540px, calc(100vh - 150px)); }  /* fits on screen right after Analyse and while stuck */
   .dp-jump { display: none; }
+  /* the ranking column is narrower: tighten it */
+  .dp-main .dp-ranking { gap: 8px; }
+  .dp-main .dp-rk { min-width: 100px; padding: 8px 10px; }
+  .dp-main .dp-rk .names { font-size: .95rem; }
+  .dp-main .dp-drug { grid-template-columns: 34px 1fr; gap: 10px; padding: 12px; }
+  .dp-main .dp-badge { width: 30px; height: 30px; border-radius: 9px; font-size: .9rem; }
+  .dp-main .dp-cols { grid-template-columns: 1fr 1fr; gap: 10px; }
 }
+
+/* full screen */
+.dp-side:has(.dp-panel.full) { position: static; }
+.card.dp-panel.full { position: fixed; z-index: 30; top: 2vh; bottom: 2vh; left: 50%; transform: translateX(-50%);
+  width: min(1100px, 96vw); height: auto; min-height: 0; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .5); }

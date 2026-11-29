@@ -181,24 +181,43 @@ const RESULT_QUESTIONS = {
 }
 const OTHER_MODE = { simple: 'technical', technical: 'simple' }
 
-/** A chat about one result: every question is sent with that result and, if ready, the insight written for it. */
-function ResultChat({ context, mode, insight, hidden }) {
+/** One conversation about one result: the AI insight first, then the user's questions and answers, in the same scroll.
+ * Every question is sent with that result and, once ready, the insight above it. */
+function Conversation({ context, mode, insight, intro, hidden }) {
   const seed = insight ? [{ role: 'user', content: 'Explain these prediction results.' }, { role: 'assistant', content: insight }] : []
   const chat = useChat(context, seed)
   const [text, setText] = useState('')
-  const log = useRef(null)
-  useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }) }, [chat.messages, hidden])
+  const feed = useRef(null)
+  const asked = chat.messages.length
+  // After a question, follow the arriving answer only until the question reaches the top, so it is read from the start.
+  // Scrolling by hand stops the following.
+  const follow = useRef(false)
+  useEffect(() => { if (asked) follow.current = true }, [asked])
+  useEffect(() => {
+    const el = feed.current, q = el && [...el.querySelectorAll(':scope > .msg.user')].pop()
+    if (!q || !follow.current) return
+    const target = q.offsetTop - 12
+    el.scrollTop = target
+    if (el.scrollTop >= target - 2) follow.current = false
+  }, [chat.messages])
+  const stopFollowing = () => { follow.current = false }
+  useEffect(() => { feed.current?.scrollTo({ top: 0 }) }, [mode])   // a new style rewrites the insight: show its start
   const ask = q => chat.send(q, null, mode)
   const submit = e => { e.preventDefault(); if (!chat.loading && text.trim()) { ask(text); setText('') } }
-  const last = chat.messages.length - 1
+  const last = asked - 1
   return (
-    <div className="dp-chat" hidden={hidden}>
-      <div className="dp-chat-log" ref={log}>
-        {chat.messages.length === 0 && (
-          <>
-            <div className="muted small">Ask anything about this ranking. Answers use the result shown, the gene data and the papers.</div>
-            <div className="dp-starters">{RESULT_QUESTIONS[mode].map(q => <button type="button" key={q} onClick={() => ask(q)}>{q}</button>)}</div>
-          </>
+    <div className="dp-thread" hidden={hidden}>
+      <div className="dp-feed" ref={feed} onWheel={stopFollowing} onTouchStart={stopFollowing}>
+        {intro}
+        {asked === 0 && (
+          <div className="dp-starters">
+            <span className="muted small">Ask a follow-up:</span>
+            {RESULT_QUESTIONS[mode].map(q => <button type="button" key={q} onClick={() => ask(q)}>{q}</button>)}
+          </div>
+        )}
+        {asked > 0 && (
+          <div className="dp-divider"><span>Your questions</span>
+            <button type="button" className="btn small" onClick={chat.clear}>Clear questions</button></div>
         )}
         {chat.messages.map((m, i) => (
           <Message key={i} m={m} busy={chat.loading && i === last}
@@ -206,11 +225,10 @@ function ResultChat({ context, mode, insight, hidden }) {
             onReask={i === last ? x => chat.send(x.question, null, OTHER_MODE[x.mode]) : null} />
         ))}
       </div>
-      <form className="chat-form" onSubmit={submit}>
+      <form className="dp-ask" onSubmit={submit}>
         <input value={text} onChange={e => setText(e.target.value)} maxLength={2000}
-          placeholder="Ask about this result…" aria-label="Question about this result" />
-        <button className="btn primary" disabled={chat.loading || !text.trim()}>Send</button>
-        {chat.messages.length > 0 && <button type="button" className="btn" onClick={chat.clear}>Clear</button>}
+          placeholder="Ask anything about this result, a gene or a term…" aria-label="Question about this result" />
+        <button className="btn primary" disabled={chat.loading || !text.trim()}>{chat.loading ? 'Answering…' : 'Ask'}</button>
       </form>
     </div>
   )
@@ -227,7 +245,13 @@ function Assistant({ r, patient, patientKey, cohort, warnings }) {
   const key = useMemo(() => JSON.stringify([mode, body]), [mode, body])
   const resultKey = useMemo(() => JSON.stringify(body), [body])
   const context = useMemo(() => ({ tab: 'predict', ...body }), [body])
-  const [view, setView] = useState('insight')
+  const [full, setFull] = useState(false)   // full-screen reading
+  useEffect(() => {
+    if (!full) return
+    const onKey = e => e.key === 'Escape' && setFull(false)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [full])
   // one chat thread per patient and result, all kept: looking at another patient and back does not lose the
   // conversation. patientKey stays in the browser; it only keeps two patients with identical values apart.
   const threadKey = `${patientKey}|${resultKey}`
@@ -264,37 +288,32 @@ function Assistant({ r, patient, patientKey, cohort, warnings }) {
     return () => { clearTimeout(timer); abort.current?.abort() }
   }, [key])
 
+  const intro = (
+    <section className="dp-insight" aria-label="AI insight">
+      <div className="dp-insight-title">
+        <h3>Insight</h3>
+        <button type="button" className="btn small" onClick={run} disabled={busy}>{busy ? 'Explaining…' : '↻ Regenerate'}</button>
+      </div>
+      {msg && <Message m={msg} busy={busy} />}
+    </section>
+  )
+
   return (
-    <div className="card dp-panel">
+    <div className={`card dp-panel ${full ? 'full' : ''}`}>
       <div className="dp-panel-head">
-        <div className="dp-panel-title">
-          <b>AI assistant</b>
-          <span className="muted small">{patient}</span>
-          <span className="seg" role="group" aria-label="Answer style">
-            <button aria-pressed={mode === 'simple'} onClick={() => setMode('simple')}>Simple</button>
-            <button aria-pressed={mode === 'technical'} onClick={() => setMode('technical')}>Technical</button>
-          </span>
-        </div>
-        <div className="dp-views" role="tablist">
-          <button role="tab" aria-selected={view === 'insight'} onClick={() => setView('insight')}>Insight</button>
-          <button role="tab" aria-selected={view === 'ask'} onClick={() => setView('ask')}>Ask a question</button>
-        </div>
+        <span className="dp-spark" aria-hidden="true">✦</span>
+        <div className="dp-panel-name"><b>AI assistant</b><span className="muted small">{patient}</span></div>
+        <span className="seg" role="group" aria-label="Answer style">
+          <button aria-pressed={mode === 'simple'} onClick={() => setMode('simple')}>Simple</button>
+          <button aria-pressed={mode === 'technical'} onClick={() => setMode('technical')}>Technical</button>
+        </span>
+        <button type="button" className="btn small" onClick={() => setFull(f => !f)} aria-pressed={full}>
+          {full ? '✕ Close' : '⛶ Full screen'}</button>
       </div>
-      <div className="dp-view" hidden={view !== 'insight'}>
-        <div className="dp-insight-body">
-          {msg && <Message m={msg} busy={busy} />}
-        </div>
-        <div className="dp-insight-foot">
-          <button className="btn small" onClick={run} disabled={busy}>{busy ? 'Explaining…' : 'Regenerate'}</button>
-          <button className="btn small primary" onClick={() => setView('ask')}>Ask about this →</button>
-        </div>
-      </div>
-      <div className="dp-view" hidden={view !== 'ask'}>
-        {[...threads.current].map(([k, ctx]) => (
-          <ResultChat key={k} context={ctx} mode={mode} hidden={k !== threadKey}
-            insight={k === threadKey && !busy && !msg?.error ? msg?.content : ''} />
-        ))}
-      </div>
+      {[...threads.current].map(([k, ctx]) => (
+        <Conversation key={k} context={ctx} mode={mode} hidden={k !== threadKey} intro={k === threadKey ? intro : null}
+          insight={k === threadKey && !busy && !msg?.error ? msg?.content : ''} />
+      ))}
       <div className="muted dp-note">AI-written; check the citations. The patient ID is not sent. Research use only; not medical advice.</div>
     </div>
   )
@@ -327,16 +346,16 @@ function Results({ data, setPageContext }) {
     <div className="dp-results" ref={top}>
       <div className="dp-res-head">
         <h2>Drug ranking{res.length === 1 ? ` · ${res[0].id}` : ''}</h2>
+        {res.length > 1 && (
+          <div className="dp-patients">
+            {res.map((r, k) => <button key={r.id + k} className={k === i ? 'on' : ''} onClick={() => setI(k)}>{r.id}</button>)}
+          </div>
+        )}
         <button className="btn dp-jump" onClick={() => top.current?.querySelector('.dp-side')?.scrollIntoView({ behavior: 'smooth' })}>
           AI assistant ↓</button>
         <button className="btn" onClick={() => exportCsv(res)}>Export CSV</button>
       </div>
       {data.warnings.length > 0 && <div className="dp-alert warn">{data.warnings.map(w => <div key={w}>{w}</div>)}</div>}
-      {res.length > 1 && (
-        <div className="dp-patients">
-          {res.map((r, k) => <button key={r.id + k} className={k === i ? 'on' : ''} onClick={() => setI(k)}>{r.id}</button>)}
-        </div>
-      )}
       <div className="dp-split">
         <section className="dp-main" aria-label="Ranking"><Patient r={current} /></section>
         <aside className="dp-side" aria-label="AI assistant">
