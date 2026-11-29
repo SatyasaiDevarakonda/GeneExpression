@@ -24,6 +24,10 @@ def _full(g: dict) -> dict:
     if g["drug_data"]:
         d["fig6_rtpcr_fold_change"] = {x["drug"]: f"{x['fold_change']} ({x['significance']})" for x in g["drug_data"]}
         d["fig6_cite_as"] = "[In-vitro paper Fig. 6]"
+    primer = store.primers().get(g["symbol"])
+    if primer:
+        d["rtpcr_primers_5to3"] = {"forward": primer["forward"], "reverse": primer["reverse"],
+                                   "cite_as": f"[{store.sections()['iv_primers']['citation']}]"}
     if g["sheet_paper_conflict"]:
         d["discrepancy"] = g["sheet_paper_conflict"]
     if g["flags"]:
@@ -95,6 +99,13 @@ def study_overview():
     }
 
 
+def get_paper_section(section: str):
+    c = store.sections().get(section)
+    if not c:
+        return {"error": f"unknown section '{section}'", "available": list(store.sections())}
+    return {"section": section, "tier": c["tier"], "text": c["text"], "cite_as": f"[{c['citation']}]"}
+
+
 WEB_PROMPT = ("Explain the general scientific concept '{term}' for someone reading about gene expression after "
               "chemotherapy in oral cancer. 4-6 sentences, factual, no medical advice. Include a one-line plain-language "
               "definition first. Rely on authoritative sources (NCBI/NIH, NCI, MedlinePlus, genome.gov, Wikipedia, "
@@ -132,6 +143,7 @@ def explain_concept(term: str):
 FUNCS = {
     "get_gene": get_gene, "list_genes": list_genes, "compare_genes": compare_genes,
     "pathway_summary": pathway_summary, "study_overview": study_overview, "explain_concept": explain_concept,
+    "get_paper_section": get_paper_section,
 }
 
 SCHEMAS = [
@@ -161,6 +173,16 @@ SCHEMAS = [
         "description": "Panel-level counts and the list of sheet-vs-paper discrepancies. Use for general questions such as "
                        "'what is this project about' or 'what did the study find'.",
         "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "get_paper_section",
+        "description": "Full text of one section of the team's papers. Use it for ANY question about the papers or the project "
+                       "(aim, methods, procedures, primers, results, conclusion, limitations, authors, review topics) when "
+                       "CONTEXT does not already contain that section. iv_ = in-vitro paper, rv_ = review paper.",
+        "parameters": {"type": "object", "properties": {"section": {"type": "string", "enum": [
+            "project_overview", "iv_overview", "iv_methods", "iv_insilico", "iv_mtt", "iv_rtpcr", "iv_primers",
+            "iv_scratch_colony", "iv_dnafrag", "iv_western", "iv_stats", "iv_results", "iv_insilico_results",
+            "iv_conclusion", "iv_info", "iv_inconsistencies", "rv_overview", "rv_pathways", "rv_epigenetics",
+            "rv_resistance", "rv_conclusion"]}}, "required": ["section"]}}},
     {"type": "function", "function": {
         "name": "explain_concept",
         "description": "Web lookup for a GENERAL scientific concept the user does not know or asks to define (e.g. apoptosis, "

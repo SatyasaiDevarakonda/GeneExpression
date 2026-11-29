@@ -4,8 +4,8 @@
   "index_type": "IndexFlatIP",
   "metric": "cosine",
   "dimension": 3072,
-  "count": 226,
+  "count": 245,
   "embed_model": "gemini-embedding-001",
-  "corpus_sha256": "8b8043ad83c082595a8316c4b62f7ad58e9dd55b0b0a25b036f6875fd3a5feb6",
-  "built_at": "2026-11-28T06:48:58+00:00"
+  "corpus_sha256": "7832ff0aa4921e67610e378c5769bae317a14fb07741a181429d526cfa2e1de9",
+  "built_at": "2026-11-29T08:21:24+00:00"
 }

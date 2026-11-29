@@ -10,12 +10,14 @@ Run:  .venv/Scripts/python backend/ingest/build_corpus.py
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 import fitz
 
 sys.path.insert(0, str(Path(__file__).parent))
 from build_genes import FIG6, FIG6_CATEGORY  # noqa: E402
+from paper_summaries import SECTIONS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "backend" / "data"
@@ -110,8 +112,9 @@ add(INVITRO_LABEL, "A", "Drug study overview",
     "docetaxel (DTX, 1.5-50 nM) and methotrexate (MTX, 25-250 uM). MTT assay IC50 at 24 h: DTX 6.25 nM, MTX 100 uM. "
     "In-silico part: DisGeNET gave 773 OSCC-related genes; SwissTargetPrediction gave 82 DTX/MTX target genes; 18 genes "
     "overlap OSCC with DTX and 18 with MTX; 25 further literature genes were added (43 genes) for ShinyGO enrichment and "
-    "STRING/Cytoscape CytoHubba hub-gene analysis. RT-PCR measured 29 genes; western blots showed increased caspases 3, 7 "
-    "and 9; DNA fragmentation increased; wound-healing migration and colony formation decreased. Authors conclude DTX "
+    "STRING/Cytoscape CytoHubba hub-gene analysis. RT-PCR measured 29 genes; western blots showed increased caspases (the "
+    "abstract reports 3, 7 and 9, but the results text says caspase 9 did not change with MTX); DNA fragmentation "
+    "increased; wound-healing migration and colony formation decreased. Authors conclude DTX "
     "showed a significantly stronger cytotoxic effect than MTX.", page=1, label=f"{INVITRO_LABEL} p.1")
 
 disc = [g for g in genes if g["sheet_paper_conflict"]]
@@ -154,7 +157,53 @@ for drug, marker, status, effect in T3:
         label=f"{REVIEW_LABEL} Table 3")
 
 
-# ---------- 4. paper text, page-aware ----------
+# ---------- 4. primer table (Table 1), parsed line by line: gene, forward (2 lines), reverse (2 lines) ----------
+PRIMER_HEADING = re.compile(r"Table 1\s+List of primers used for Real")
+PRIMER_ALIASES = {"CASP 3": "CASP3", "CASP 9": "CASP9", "Bcl-2": "BCL2", "PI3KCA": "PIK3CA"}
+INVISIBLE = dict.fromkeys([0x200B, 0x00AD])  # zero-width space, soft hyphen
+
+
+def parse_primers(pdf):
+    for pno, page in enumerate(fitz.open(pdf), 1):
+        text = page.get_text().translate(INVISIBLE)
+        heading = PRIMER_HEADING.search(text)
+        if not heading:
+            continue
+        lines = [ln.strip() for ln in text[heading.start():].split("\n") if ln.strip()]
+        start = next(i for i, ln in enumerate(lines) if ln.startswith("Reverse Primer")) + 1
+        rows = []
+        for i in range(start, len(lines) - 4, 5):
+            name, f1, f2, r1, r2 = lines[i:i + 5]
+            if not all(re.fullmatch(r"[ACGT]+", x) for x in (f1, f2, r1, r2)):
+                break
+            symbol = PRIMER_ALIASES.get(name, name)
+            rows.append({"symbol": SYMS[symbol]["symbol"] if symbol in SYMS else symbol, "name_in_paper": name,
+                         "forward": f1 + f2, "reverse": r1 + r2, "page": pno})
+        return rows
+    raise SystemExit("primer table not found in the in-vitro paper")
+
+
+primers = parse_primers(INVITRO)
+measured = {SYMS[raw]["symbol"] for raw in FIG6}
+assert {p["symbol"] for p in primers} == measured, "primer table genes differ from the Fig. 6 genes"
+assert all(18 <= len(p[k]) <= 26 for p in primers for k in ("forward", "reverse")), "unexpected primer length"
+(DATA / "primers.json").write_text(json.dumps(primers, indent=2) + "\n", encoding="utf-8")
+
+# ---------- 5. section summaries of both papers and the project ----------
+def add_summary(key, label, tier, title, text):
+    add("Paper summary", tier, title, text, label=label)
+    chunks[-1]["key"] = key
+
+
+for key, (label, tier, title, text) in SECTIONS.items():
+    add_summary(key, label, tier, title, text)
+add_summary("iv_primers", "In-vitro methods: primer table", "A", "Table 1 primer sequences for real-time PCR",
+            "Primer sequences used for real-time PCR (in-vitro paper, Table 1, page 5), forward and reverse, 5' to 3', "
+            f"for {len(primers)} genes. The table lists no beta-actin primer.\n"
+            + "\n".join(f"{p['symbol']}: forward {p['forward']}; reverse {p['reverse']}" for p in primers))
+
+
+# ---------- 6. paper text, page-aware ----------
 def paper_chunks(pdf, label, tier, last_page_text_cut=True):
     doc = fitz.open(pdf)
     out_pages = []
@@ -167,6 +216,10 @@ def paper_chunks(pdf, label, tier, last_page_text_cut=True):
             break
         out_pages.append((i + 1, text))
     for pno, text in out_pages:
+        plain = text.translate(INVISIBLE)
+        heading = PRIMER_HEADING.search(plain)
+        if heading:  # keep the prose before the table; the table itself is parsed into primers.json
+            text = plain[: heading.start()]
         text = re.sub(r"-\n(?=[a-z])", "", text)  # de-hyphenate
         text = re.sub(r"\n(?=[a-z,;(])", " ", text)  # join wrapped lines
         paras = [re.sub(r"\s+", " ", p).strip() for p in re.split(r"\n+", text)]
@@ -184,11 +237,20 @@ def paper_chunks(pdf, label, tier, last_page_text_cut=True):
 paper_chunks(INVITRO, INVITRO_LABEL, "A")
 paper_chunks(REVIEW, REVIEW_LABEL, "B")
 
+# every passage gets its own citation label, so each [citation] opens exactly the text it refers to
+total = Counter(c["citation"] for c in chunks)
+seen = Counter()
+for c in chunks:
+    label = c["citation"]
+    if total[label] > 1:
+        seen[label] += 1
+        c["citation"] = f"{label} {'row' if label.endswith('Table 3') else 'part'} {seen[label]}"
+assert len({c["citation"] for c in chunks}) == len(chunks), "citation labels must be unique"
+
 with open(DATA / "corpus.jsonl", "w", encoding="utf-8") as f:
     for c in chunks:
         f.write(json.dumps(c, ensure_ascii=False) + "\n")
 
-from collections import Counter
 print(len(chunks), "chunks", Counter(c["source"] for c in chunks))
 print("avg chars", sum(len(c["text"]) for c in chunks) // len(chunks), "max", max(len(c["text"]) for c in chunks))
 

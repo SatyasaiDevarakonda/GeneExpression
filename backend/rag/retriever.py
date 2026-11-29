@@ -9,7 +9,7 @@ from functools import lru_cache
 import numpy as np
 
 from . import gemini_client as mc
-from . import store, vector_index
+from . import paper_topics, store, vector_index
 
 TOKEN = re.compile(r"[a-z0-9]+")
 STOP = set("the of and in to a is are for on with by as at from that this it be or an which what how do does did "
@@ -104,9 +104,18 @@ def search(query: str, k: int = 6, query_vec=None) -> dict:
         if syms and set(syms) & set(c["genes"]):
             fused[i] = fused.get(i, 0.0) + 0.01
 
+    # whole-paper and procedure questions: pin the complete section(s), in the order paper_topics lists them
+    pins = paper_topics.sections_for(query)
+    by_key = {c["key"]: i for i, c in enumerate(corpus) if c.get("key")}
+    pinned = [by_key[key] for key in pins if key in by_key]
+    for pos, i in enumerate(pinned):
+        fused[i] = 10.0 - 0.01 * pos
+    if pinned:
+        k = max(k, len(pinned) + 2)  # keep room for the supporting passages
+
     order = sorted(fused, key=fused.get, reverse=True)[:k]
     hits = [{**corpus[i], "score": round(fused[i], 4)} for i in order]
 
     top_bm = float(bm.max()) if len(bm) else 0.0
-    confident = bool(syms) or top_bm >= 6.0 or (best_dense is not None and best_dense >= 0.62)
+    confident = bool(syms) or bool(pinned) or top_bm >= 6.0 or (best_dense is not None and best_dense >= 0.62)
     return {"hits": hits, "confidence": "high" if confident else "low", "symbols": syms}

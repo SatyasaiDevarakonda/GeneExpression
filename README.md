@@ -18,6 +18,12 @@ copy .env.example .env        # then put your GEMINI_API_KEY in .env
 .venv\Scripts\python -m backend.ingest.build_faiss     # FAISS index only, from existing vectors.npy (no API calls)
 ```
 
+Paper-level questions (aim, methods, results, limitations, authors, review topics) are answered from section summaries in
+`backend/ingest/paper_summaries.py`. To correct one, edit that file, then run `build_corpus.py` and `build_index` (only new or
+changed passages are re-embedded). `backend/rag/paper_topics.py` decides which sections a question pulls in; the model can also
+fetch any section itself. The RT-PCR primer table is parsed from the PDF into `backend/data/primers.json`. Every passage has its
+own citation label, so a citation popup shows exactly that text. The summaries should be checked by the team against the PDFs.
+
 ## Run
 ```
 .venv\Scripts\python -m uvicorn backend.main:app --port 8000     # terminal 1

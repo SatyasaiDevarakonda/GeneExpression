@@ -70,11 +70,18 @@ export function Message({ m, onFollowup, onReask, busy }) {
   // turn known [labels] into links the renderer below shows as citation buttons
   const labels = Object.keys(byLabel).sort((a, b) => b.length - a.length)
   // significance stars such as (***) are data, not Markdown bold/italic
-  const safe = body.replace(/\((\*{1,4})\)/g, (_, s) => `(${'\*'.repeat(s.length)})`)
+  const safe = body.replace(/(?<=\(|,\s)\*{1,4}(?=\)|,)/g, s => '\\*'.repeat(s.length))
+  // models sometimes put several labels in one bracket, "[A, B]": split those so each stays clickable
+  const single = safe.replace(/\[\[([^\[\]]+)\]([^\[\]]*)\]/g, '[$1]$2')  // "[[Label] (Tier A)]"
+  const split = single.replace(/\[([^\[\]]+)\](?!\()/g, (whole, inner) => {
+    if (byLabel[inner]) return whole
+    const parts = inner.split(/[,;]\s+/)
+    return parts.length > 1 && parts.every(x => byLabel[x]) ? parts.map(x => `[${x}]`).join(' ') : whole
+  })
   const md = labels.length
-    ? safe.replace(new RegExp(`\\[(${labels.map(escapeRe).join('|')})\\](?!\\()`, 'g'),
+    ? split.replace(new RegExp(`\\[(${labels.map(escapeRe).join('|')})\\](?!\\()`, 'g'),
       (_, l) => `[${l}](#cite-${encodeURIComponent(l)})`)
-    : safe
+    : split
   const openSrc = open && byLabel[open]
   const components = {
     a: ({ href = '', children }) => {
@@ -97,7 +104,10 @@ export function Message({ m, onFollowup, onReask, busy }) {
         <div className="excerpt">
           <span className={`tier ${openSrc.tier}`}>Tier {openSrc.tier}</span> <b>{openSrc.label}</b>
           {openSrc.tier === 'W' && <div className="muted small">General web background, not this study&apos;s data.</div>}
-          <div style={{ whiteSpace: 'pre-wrap' }}>{openSrc.excerpt}{openSrc.excerpt.length >= 600 ? '…' : ''}</div>
+          {openSrc.source === 'Paper summary' && (
+            <div className="muted small">Summary written for this app from the paper. Check important details against the PDF.</div>
+          )}
+          <div className="excerpt-text">{openSrc.excerpt}</div>
           {openSrc.url && <a href={openSrc.url} target="_blank" rel="noreferrer">Open source ↗</a>}
         </div>
       )}
@@ -120,12 +130,14 @@ const SUGGESTIONS = {
     'Which genes become more active after chemo?',
     'I don\'t know what apoptosis is',
     'Which drug worked better on the cancer cells?',
+    'How did the researchers test the genes?',
   ],
   technical: [
     'Which genes are upregulated after chemotherapy?',
     'Which genes disagree between the sheet and the paper?',
     'Compare docetaxel and methotrexate in KB cells',
     'Which PI3K/AKT genes go down, with Fig. 6 values?',
+    'What methodology did the in-vitro paper use?',
     'What does ERCC1 do in OSCC?',
   ],
 }

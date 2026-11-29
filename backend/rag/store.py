@@ -17,6 +17,18 @@ def corpus() -> list[dict]:
 
 
 @lru_cache(maxsize=1)
+def sections() -> dict[str, dict]:
+    """Paper and project section summaries by key (see backend/ingest/paper_summaries.py)."""
+    return {c["key"]: c for c in corpus() if c.get("key")}
+
+
+@lru_cache(maxsize=1)
+def primers() -> dict[str, dict]:
+    """RT-PCR primer pairs from the in-vitro paper's Table 1, by gene symbol."""
+    return {p["symbol"]: p for p in json.loads((DATA / "primers.json").read_text(encoding="utf-8"))}
+
+
+@lru_cache(maxsize=1)
 def gene_index() -> dict[str, dict]:
     """Case-insensitive lookup by official symbol, raw sheet symbol, and the IGF1R/CASP aliases."""
     idx = {}

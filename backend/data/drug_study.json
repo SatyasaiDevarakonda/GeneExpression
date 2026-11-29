@@ -23,7 +23,7 @@
     {"title": "Cell migration (wound healing)", "finding": "Migration was significantly reduced at 6 h and 24 h with both drugs.", "figure": "Fig. 7"},
     {"title": "Colony formation", "finding": "Colony number and surviving fraction were reduced (assay doses: DTX 0.9 nM, MTX 14.2 µM).", "figure": "Fig. 8"},
     {"title": "DNA fragmentation", "finding": "Enhanced DNA fragmentation (ladder) in drug-treated cells.", "figure": "Fig. 9"},
-    {"title": "Western blot", "finding": "Increased caspases 3, 7 and 9 with both drugs.", "figure": "Fig. 10"}
+    {"title": "Western blot", "finding": "The abstract reports increased caspases 3, 7 and 9 with both drugs; the results text says caspases 3 and 7 rose with MTX but caspase 9 showed no difference.", "figure": "Fig. 10"}
   ],
   "admet": [
     {"property": "Intestinal absorption (human)", "DTX": "63.437 %", "MTX": "19.358 %"},

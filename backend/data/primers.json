@@ -1,0 +1,205 @@
+[
+  {
+    "symbol": "BAX",
+    "name_in_paper": "BAX",
+    "forward": "CATGGGCTGGACATTGGACT",
+    "reverse": "AAAGTAGGAGAGGAGGCCGT",
+    "page": 5
+  },
+  {
+    "symbol": "CASP3",
+    "name_in_paper": "CASP 3",
+    "forward": "TTTTTCAGAGGGGATCGTTG",
+    "reverse": "CGGCCTCCACTGGTATTTTA",
+    "page": 5
+  },
+  {
+    "symbol": "CASP9",
+    "name_in_paper": "CASP 9",
+    "forward": "AGCCACCTGAGTAGCTTGGA",
+    "reverse": "CTGCACTTTGGGAGGCTAAG",
+    "page": 5
+  },
+  {
+    "symbol": "BCL2",
+    "name_in_paper": "Bcl-2",
+    "forward": "GGATGCCTTTGTGGAACTGT",
+    "reverse": "AGCCTGCAGCTTTGTTTCAT",
+    "page": 5
+  },
+  {
+    "symbol": "BRAF",
+    "name_in_paper": "BRAF",
+    "forward": "CTCCTTGAATCGGGCTGGTT",
+    "reverse": "AGGAAACGCACCATATCCCC",
+    "page": 5
+  },
+  {
+    "symbol": "MYC",
+    "name_in_paper": "MYC",
+    "forward": "TACTGCGACGAGGAGGAGAA",
+    "reverse": "CGAAGGGAGAAGGGTGTGAC",
+    "page": 5
+  },
+  {
+    "symbol": "ERBB2",
+    "name_in_paper": "ERBB2",
+    "forward": "TGACCTGTTTTGGACCGGAG",
+    "reverse": "AGGAGTGGGTGCAGTTGATG",
+    "page": 5
+  },
+  {
+    "symbol": "SRC",
+    "name_in_paper": "SRC",
+    "forward": "ACATCCCCAGCAACTACGTG",
+    "reverse": "CAGTAGGCACCTTTCGTGGT",
+    "page": 5
+  },
+  {
+    "symbol": "TP53",
+    "name_in_paper": "TP53",
+    "forward": "TGTGACTTGCACGTACTCCC",
+    "reverse": "ACCATCGCTATCTGAGCAGC",
+    "page": 5
+  },
+  {
+    "symbol": "RB1",
+    "name_in_paper": "RB1",
+    "forward": "TGCTAAAGCTGTGGGACAGG",
+    "reverse": "GCGCACGCCAATAAAGACAT",
+    "page": 5
+  },
+  {
+    "symbol": "BRCA1",
+    "name_in_paper": "BRCA1",
+    "forward": "CTCCAGCAGGAAATGGCTGA",
+    "reverse": "GGCCTTCTGGATTCTGGCTT",
+    "page": 5
+  },
+  {
+    "symbol": "ABCG2",
+    "name_in_paper": "ABCG2",
+    "forward": "GCCACAGAGATCATAGAGCCT",
+    "reverse": "TCACCCCCGGAAAGTTGATG",
+    "page": 5
+  },
+  {
+    "symbol": "SLC7A5",
+    "name_in_paper": "SLC7A5",
+    "forward": "TCATCATCCGGCCTTCATCG",
+    "reverse": "TCACGCTGTAGCAGTTCACG",
+    "page": 5
+  },
+  {
+    "symbol": "SLC10A1",
+    "name_in_paper": "SLC10A1",
+    "forward": "ATCTTGGTCTGTGGCTGCTC",
+    "reverse": "CACCTTGTCCTTCAGGTCCC",
+    "page": 5
+  },
+  {
+    "symbol": "ATM",
+    "name_in_paper": "ATM",
+    "forward": "GCCATATGTGAGCAAGCAGC",
+    "reverse": "CGAAGAACAAAGGCCCAAGC",
+    "page": 5
+  },
+  {
+    "symbol": "RAD51",
+    "name_in_paper": "RAD51",
+    "forward": "ATACTGTGGAGGCTGTTGCC",
+    "reverse": "AGTTGCAGTGGTGAAACCCA",
+    "page": 5
+  },
+  {
+    "symbol": "CDKN1A",
+    "name_in_paper": "CDKN1A",
+    "forward": "GCGACTGTGATGCGCTAATG",
+    "reverse": "GAAGGTAGAGCTTGGGCAGG",
+    "page": 5
+  },
+  {
+    "symbol": "CDK2",
+    "name_in_paper": "CDK2",
+    "forward": "GCTTTTGGAGTCCCTGTTCG",
+    "reverse": "GCGAGTCACCATCTCAGCAA",
+    "page": 5
+  },
+  {
+    "symbol": "AURKA",
+    "name_in_paper": "AURKA",
+    "forward": "GGGTGGTCAGTACATGCTCC",
+    "reverse": "TCCAAGGCTCCAGAGATCCA",
+    "page": 5
+  },
+  {
+    "symbol": "XPC",
+    "name_in_paper": "XPC",
+    "forward": "ATCCAAGGCCAAGAGCAAGG",
+    "reverse": "CTGAACCCCCAGGATGACTG",
+    "page": 5
+  },
+  {
+    "symbol": "PARP1",
+    "name_in_paper": "PARP1",
+    "forward": "AACAGATGCCGTCCAAGGAG",
+    "reverse": "CTTGGACTTGGTGCCAGGAT",
+    "page": 5
+  },
+  {
+    "symbol": "MSH2",
+    "name_in_paper": "MSH2",
+    "forward": "ATGAAGAAGCCCAGGATGCC",
+    "reverse": "TGACACGTGAGCAAAGCTGA",
+    "page": 5
+  },
+  {
+    "symbol": "XRCC1",
+    "name_in_paper": "XRCC1",
+    "forward": "GTCGCCATCTGTTCCCAAGA",
+    "reverse": "AAGCCACTCAGCACCACTAC",
+    "page": 5
+  },
+  {
+    "symbol": "VEGFA",
+    "name_in_paper": "VEGFA",
+    "forward": "TGCGGATCAAACCTCACCAA",
+    "reverse": "ACCAACGTACACGCTCCAG",
+    "page": 5
+  },
+  {
+    "symbol": "PDGFB",
+    "name_in_paper": "PDGFB",
+    "forward": "TCCTGTCTCTCTGCTGCTAC",
+    "reverse": "CATCAAAGGAGCGGATCGAGT",
+    "page": 5
+  },
+  {
+    "symbol": "MAPK1",
+    "name_in_paper": "MAPK1",
+    "forward": "GGCTGTTCCCAAATGCTGAC",
+    "reverse": "AACTTGAATGGTGCTTCGGC",
+    "page": 5
+  },
+  {
+    "symbol": "PIK3CA",
+    "name_in_paper": "PI3KCA",
+    "forward": "CCCAGGTGGAATGAATGGCT",
+    "reverse": "TTAGCACCCTTTCGGCCTTT",
+    "page": 5
+  },
+  {
+    "symbol": "IGF1R",
+    "name_in_paper": "IGF1R",
+    "forward": "AGTATGGAGGGGCCAAGCTA",
+    "reverse": "CAACCCTCCCACGATCAACA",
+    "page": 5
+  },
+  {
+    "symbol": "PTEN",
+    "name_in_paper": "PTEN",
+    "forward": "CTCAGCCGTTACCTGTGTGT",
+    "reverse": "AGGTTTCCTCTGGTCCTGGT",
+    "page": 5
+  }
+]

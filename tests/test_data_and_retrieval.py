@@ -47,9 +47,9 @@ GOLD = [
     ("IGIFR expression", "Sheet: IGF1R"),
     ("TP53 mutation frequency in OSCC", "Sheet: TP53"),
     ("BRCA1 fold change docetaxel", "In-vitro paper Fig. 6"),
-    ("docetaxel IC50 value", "In-vitro paper p.1"),
+    ("docetaxel IC50 value", "In-vitro paper p.1 part 1"),
     ("which genes differ between sheet and paper", "Data check: sheet vs paper"),
-    ("ABCB1 upregulated cisplatin resistance", "Review paper Table 3"),
+    ("ABCB1 upregulated cisplatin resistance", "Review paper Table 3 row 4"),
     ("GSTM1 glutathione resistance", "Sheet: GSTM1"),
     ("osteopontin invasion", "Sheet: SPP1"),
 ]
@@ -313,3 +313,109 @@ def test_health_reports_vector_index(fresh_index):
     from backend.main import app
     vi = TestClient(app).get("/api/health").json()["vector_index"]
     assert vi["backend"] == "faiss" and vi["vectors"] == len(store.corpus())
+
+
+# ---------- paper-level questions, procedures, primers, one popup per passage ----------
+from backend.rag import paper_topics  # noqa: E402
+
+PAPER_QUESTIONS = [
+    ("What methodology did the in-vitro paper use?", ["iv_methods", "iv_rtpcr", "iv_mtt", "iv_western"]),
+    ("Explain the materials and methods", ["iv_methods", "iv_dnafrag", "iv_scratch_colony"]),
+    ("How was the study done?", ["iv_methods"]),
+    ("How was the RT-PCR test done in the in-vitro paper?", ["iv_rtpcr"]),
+    ("how were the gene values obtained?", ["iv_rtpcr"]),
+    ("How was the data created", ["iv_rtpcr"]),
+    ("How did they calculate the fold change?", ["iv_rtpcr"]),
+    ("How was the MTT assay done to find IC50?", ["iv_mtt"]),
+    ("wound healing and colony formation assay method", ["iv_scratch_colony"]),
+    ("western blot protocol", ["iv_western"]),
+    ("DNA fragmentation procedure", ["iv_dnafrag"]),
+    ("What are the primers for BAX?", ["iv_primers"]),
+    ("which software was used for in silico analysis, e.g. cytoscape", ["iv_insilico"]),
+    ("What are the hub genes?", ["iv_insilico_results"]),
+    ("What statistical test did they use?", ["iv_stats"]),
+    ("What is the in-vitro paper about?", ["iv_overview"]),
+    ("why did these scientists even bother doing this work?", ["iv_overview"]),
+    ("what were the shortcomings of their approach?", ["iv_conclusion"]),
+    ("What is the aim of the study?", ["iv_overview"]),
+    ("What did the study find?", ["iv_results"]),
+    ("What are the limitations of the research?", ["iv_conclusion"]),
+    ("What is the conclusion of the paper?", ["iv_conclusion"]),
+    ("Who are the authors and who funded the work?", ["iv_info"]),
+    ("Are there any errors in the paper?", ["iv_inconsistencies"]),
+    ("What is the review paper about?", ["rv_overview"]),
+    ("What is the conclusion of the review paper?", ["rv_conclusion"]),
+    ("What epigenetic changes does the review describe?", ["rv_epigenetics"]),
+    ("What signalling pathways are deregulated in HNSCC?", ["rv_pathways"]),
+    ("Why do patients develop chemotherapy resistance?", ["rv_resistance"]),
+    ("What is this project about?", ["project_overview", "iv_overview"]),
+]
+
+
+@pytest.mark.parametrize("question,keys", PAPER_QUESTIONS)
+def test_paper_questions_retrieve_the_full_sections(question, keys):
+    got = [h.get("key") for h in retriever.search(question, k=6)["hits"]]
+    assert all(k in got for k in keys), (question, got)
+    assert retriever.search(question, k=6)["confidence"] == "high"
+
+
+@pytest.mark.parametrize("question", ["What does ERCC1 do?", "Which genes are upregulated after chemotherapy?",
+                                      "why is the top drug first?", "best pizza recipe in Rome",
+                                      "who won the football world cup", "Compare BAX and BCL2"])
+def test_other_questions_pin_no_paper_section(question):
+    assert paper_topics.sections_for(question) == []
+
+
+def test_every_pinnable_section_exists():
+    wanted = set(paper_topics.ALL_METHODS) | {k for _, k in paper_topics.SPECIFIC + paper_topics.REVIEW_THEMES}
+    for _, iv, rv in paper_topics.GENERAL:
+        wanted |= set(iv + rv)
+    assert wanted <= set(store.sections())
+    enum = next(s for s in tools.SCHEMAS if s["function"]["name"] == "get_paper_section")
+    assert set(enum["function"]["parameters"]["properties"]["section"]["enum"]) == set(store.sections())
+
+
+def test_citation_labels_are_unique_and_bracket_safe():
+    labels = [c["citation"] for c in store.corpus()]
+    assert len(set(labels)) == len(labels)
+    assert not any(ch in label for label in labels for ch in "[]")
+
+
+def test_popup_gets_the_whole_passage():
+    payload = chat._source_payload(store.corpus())
+    assert len(payload) == len(store.corpus())
+    assert all(p["excerpt"] == c["text"] for p, c in zip(payload, store.corpus()))
+
+
+def test_primer_table_is_paired_correctly():
+    p = store.primers()
+    assert len(p) == 29 and {g["symbol"] for g in store.genes() if g["measured_in_paper"]} == set(p)
+    assert (p["BAX"]["forward"], p["BAX"]["reverse"]) == ("CATGGGCTGGACATTGGACT", "AAAGTAGGAGAGGAGGCCGT")
+    assert (p["PTEN"]["forward"], p["PTEN"]["reverse"]) == ("CTCAGCCGTTACCTGTGTGT", "AGGTTTCCTCTGGTCCTGGT")
+    assert tools.get_gene("BAX")["rtpcr_primers_5to3"]["forward"] == "CATGGGCTGGACATTGGACT"
+    assert "rtpcr_primers_5to3" not in tools.get_gene("ERCC1")
+    assert not any("CATGGGCTGGACATTG TTTTTCAG" in c["text"] for c in store.corpus())  # old jumbled table is gone
+
+
+def test_method_question_gets_procedure_instructions_and_budget(monkeypatch):
+    seen = {}
+    _fake_llm(monkeypatch, seen)
+    list(chat.answer("How was the RT-PCR done?", mode="technical"))
+    assert "COMPLETE procedure" in seen["user"] and "TRIzol" in seen["user"]
+    assert seen["stream_kw"]["max_tokens"] == chat.PROCEDURE_TOKENS["technical"]
+
+
+def test_paper_section_tool_result_becomes_a_clickable_source(monkeypatch):
+    seen = {}
+    _fake_llm(monkeypatch, seen, {"name": "get_paper_section", "arguments": '{"section": "iv_info"}'})
+    events = list(chat.answer("tell me the people behind it"))
+    labels = [s["label"] for e in events if e["type"] == "sources" and e.get("append") for s in e["sources"]]
+    assert "In-vitro paper: authors and publication details" in labels
+
+
+def test_literature_tab_excludes_app_summaries():
+    from fastapi.testclient import TestClient
+
+    from backend.main import app
+    chunks = TestClient(app).get("/api/literature").json()["chunks"]
+    assert chunks and {c["source"] for c in chunks} == {"In-vitro paper", "Review paper"}
