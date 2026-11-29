@@ -106,7 +106,7 @@
 .dp-res-head .dp-jump { margin-right: 0; }
 
 @container (min-width: 900px) {
-  .dp-split { grid-template-columns: minmax(340px, 2fr) minmax(0, 3fr); }
+  .dp-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }  /* 50-50 */
   .dp-side { position: sticky; top: 10px; align-self: start; }
   .card.dp-panel { height: max(540px, calc(100vh - 150px)); }  /* fits on screen right after Analyse and while stuck */
   .dp-jump { display: none; }
