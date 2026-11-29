@@ -385,14 +385,16 @@ export default function DrugPrediction({ setPageContext }) {
 
   return (
     <div>
-      <div className="dp-seg">
-        <button className={mode === 'manual' ? 'on' : ''} onClick={() => setMode('manual')}>Manual entry</button>
-        <button className={mode === 'upload' ? 'on' : ''} onClick={() => setMode('upload')}>Upload file</button>
+      <div className="dp-entry">
+        <div className="dp-seg">
+          <button className={mode === 'manual' ? 'on' : ''} onClick={() => setMode('manual')}>Manual entry</button>
+          <button className={mode === 'upload' ? 'on' : ''} onClick={() => setMode('upload')}>Upload file</button>
+        </div>
+        {err && <div className="dp-alert err">{err}</div>}
+        {busy && slow && <div className="dp-alert warn">Starting the prediction server — this can take up to a minute the first time.</div>}
+        <div style={{ display: mode === 'manual' ? 'block' : 'none' }}><Manual onRun={run} busy={busy} /></div>
+        <div style={{ display: mode === 'upload' ? 'block' : 'none' }}><Upload onRun={run} busy={busy} /></div>
       </div>
-      {err && <div className="dp-alert err">{err}</div>}
-      {busy && slow && <div className="dp-alert warn">Starting the prediction server — this can take up to a minute the first time.</div>}
-      <div style={{ display: mode === 'manual' ? 'block' : 'none' }}><Manual onRun={run} busy={busy} /></div>
-      <div style={{ display: mode === 'upload' ? 'block' : 'none' }}><Upload onRun={run} busy={busy} /></div>
       {data && <Results data={data} setPageContext={setPageContext} />}
     </div>
   )
